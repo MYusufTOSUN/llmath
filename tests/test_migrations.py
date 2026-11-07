@@ -1,8 +1,13 @@
 import sqlite3
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect
 
+from llmath.config import ROOT
 from llmath.db import init_db
+
+HEAD = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_current_head()
 
 # The schema the pilot database was created with, before migrations existed.
 PILOT_SCHEMA = """
@@ -36,7 +41,7 @@ def test_pilot_database_is_migrated_without_losing_rows(tmp_path):
     assert "difficulty" in _columns(url, "questions")
     assert "finish_reason" in _columns(url, "responses")
     with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0002"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == HEAD
         assert connection.execute("SELECT gold FROM questions WHERE id = 'q1'").fetchone()[0] == "2"
 
 
@@ -45,4 +50,4 @@ def test_new_database_is_created_at_the_latest_revision(tmp_path):
     init_db(url)
     assert {"difficulty", "note"} <= _columns(url, "questions")
     with sqlite3.connect(tmp_path / "new.db") as connection:
-        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0002"
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == HEAD

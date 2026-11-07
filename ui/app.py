@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 
 from llmath import translation_v2
-from llmath.taxonomy import is_truncated, solution_steps
+from llmath.taxonomy import solution_steps
 
 API_URL = os.getenv("LLMATH_API_URL", "http://127.0.0.1:8000")
 STRATEGIES = {"cot": "Adım adım (CoT)", "pot": "SymPy kodu (PoT)"}
@@ -313,15 +313,20 @@ def page_annotate() -> None:
     taxonomy = call("GET", "/taxonomy")
     types = {t["code"]: t for t in taxonomy["types"]}
     stages = {s["key"]: s for s in taxonomy["stages"]}
-    with st.expander("Kod kitabı"):
+    undetermined = taxonomy["undetermined"]
+    subtypes = {code: {s["code"]: s for s in subs} for code, subs in taxonomy["subtypes"].items()}
+    with st.expander("Kod kitabı (j0.6)"):
         st.dataframe(pd.DataFrame([{"Kod": t["code"], "Tür": t["name"],
                                     "Olağan aşama": stages[t["stage"]]["name"] if t["stage"] else "—",
                                     "Tanım": t["definition"], "Örnek": t["example"]} for t in types.values()]),
                      hide_index=True)
+        st.markdown("**E10 alt türleri:** " + " · ".join(f"{s['code']} {s['name']}: {s['definition']}"
+                                                         for s in subtypes["E10"].values()))
+        st.markdown(f"**Newman'dan uyarlanmış aşamalar.** {taxonomy['stage_note']}")
         for s in stages.values():
             st.markdown(f"**{s['name']}:** {s['definition']}")
-    st.caption("Her yanlış cevapta ilk hatalı adımı bulun, hatanın türünü ve doğduğu Newman aşamasını seçin. "
-               "Cevaplar sabit bir rastgele sırayla gelir; başka etiketleyicilerin ve LLM-hakemin etiketleri "
+    st.caption("Her yanlış cevapta ilk hatalı adımı bulun, hatanın türünü ve doğduğu aşamayı (Newman'dan uyarlanmış) "
+               "seçin. Cevaplar sabit bir rastgele sırayla gelir; başka etiketleyicilerin ve LLM-hakemin etiketleri "
                "gösterilmez.")
 
     runs = [r for r in call("GET", "/runs") if r["responses"] and r["name"] != INTERACTIVE_RUN]
@@ -366,13 +371,15 @@ def page_annotate() -> None:
     rid = item["response_id"]
     st.subheader(f"{item['question_id']} · {item['model']} · {LABELS.get(item['strategy'], item['strategy'])}")
     st.markdown(as_markdown(item["question"]))
-    cols = st.columns(3)
+    cols = st.columns(4)
     cols[0].metric("Beklenen", item["gold"])
     cols[1].metric("Model cevabı", item["answer"] or "—")
     cols[2].metric("Doğrulayıcı", STATUS[item["status"]][1], item["layer"], delta_color="off")
-    if is_truncated(item["finish_reason"], item["exec_error"]):
-        st.warning("Çıktı yarıda kalmış (token sınırı ya da zaman aşımı). Bu cevap ayrıca H13 sayılır. Tür olarak "
-                   "görünen ilk hatayı seçin; görünür bir hata yoksa H13 seçin.")
+    cols[3].metric("Çalıştırma durumu", item["run_status"], help=taxonomy["run_statuses"][item["run_status"]])
+    if item["run_status"] != "tamamlandi":
+        st.warning(f"{taxonomy['run_statuses'][item['run_status']]}. Kesilmeden önce görünür bir hata varsa onu "
+                   f"seçin; yoksa tür ve aşama için \"{undetermined}\" seçin. Kesilme kendisi hata türü değildir, "
+                   "çalıştırma durumu olarak otomatik kaydedilir.")
     if item["code"]:
         st.code(item["code"], language="python", line_numbers=True)
         st.text("Program çıktısı:\n" + (item["exec_stdout"] or "(boş)"))
@@ -386,21 +393,32 @@ def page_annotate() -> None:
         step_count, step_label = len(steps), "İlk hatalı adım"
 
     st.divider()
-    code = st.selectbox("Hata türü", list(types), index=None, placeholder="Hata türünü seçin", key=f"type-{rid}",
-                        format_func=lambda c: f"{c} · {types[c]['name']}")
-    stage = None
+    code = st.selectbox("Hata türü", list(types) + [undetermined], index=None, placeholder="Hata türünü seçin",
+                        key=f"type-{rid}",
+                        format_func=lambda c: "Belirlenemedi" if c == undetermined else f"{c} · {types[c]['name']}")
+    stage = subtype = local = None
     if code:
-        st.caption(f"{types[code]['definition']} Örnek: {types[code]['example']}")
-        if types[code]["stage"]:
+        if code != undetermined:
+            st.caption(f"{types[code]['definition']} Örnek: {types[code]['example']}")
+        if code in subtypes:
+            subs = subtypes[code]
+            subtype = st.radio(f"{code} alt türü", list(subs), index=None, horizontal=True, key=f"sub-{rid}",
+                               format_func=lambda s: f"{s} · {subs[s]['name']}")
+            local = st.checkbox("Yerel gösterimden doğdu (ör. Türkçe ondalık virgül, binlik nokta)",
+                                key=f"local-{rid}")
+        usual = undetermined if code == undetermined else types[code]["stage"]
+        if usual:
             keys = list(stages)
-            stage = st.radio("Newman aşaması (hatanın doğduğu yer)", keys, index=keys.index(types[code]["stage"]),
-                             format_func=lambda k: stages[k]["name"], horizontal=True, key=f"stage-{rid}-{code}")
+            stage = st.radio("Aşama (Newman'dan uyarlanmış; hatanın çıktıda göründüğü yer)", keys,
+                             index=keys.index(usual), format_func=lambda k: stages[k]["name"], horizontal=True,
+                             key=f"stage-{rid}-{code}")
     step = st.number_input(f"{step_label} (0 = belirlenemedi)", min_value=0, max_value=max(step_count, 1),
                            value=0, key=f"step-{rid}")
     note = st.text_input("Not (isteğe bağlı)", key=f"note-{rid}")
     left, right = st.columns([1, 6])
-    if left.button("Kaydet", type="primary", disabled=code is None):
+    if left.button("Kaydet", type="primary", disabled=code is None or (code in subtypes and subtype is None)):
         call("POST", "/annotations", json={"response_id": rid, "annotator": annotator, "error_type": code,
+                                           "error_subtype": subtype, "local_notation": local,
                                            "newman_stage": stage, "first_error_step": step or None,
                                            "note": note or None})
         st.rerun()

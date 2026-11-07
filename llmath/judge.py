@@ -1,11 +1,13 @@
 """LLM judge: a first label for every wrong answer, in the same form as a human label.
 
 The judge reads the question, the answer key, the model's solution with numbered steps (CoT) or
-numbered code lines (PoT), the program output and the verifier's verdict, together with the
-codebook, and answers in JSON: error type (H1–H13, Y1, Y2), Newman stage, first wrong step and a
-short reason. Its labels are stored as annotations by "llm:<judge>/<prompt version>". The labelling
-page never shows them, so human labels stay blind; agreement with the human labels is measured
-afterwards with Cohen's kappa (--agreement).
+numbered code lines (PoT), the program output, the verifier's verdict and the run status, together with
+the codebook, and answers in JSON: error type (E1–E12, Y1, Y2 or "belirlenemedi"), the E10 subtype and
+local-notation flag, the stage adapted from Newman, the first wrong step and a short reason. Its labels
+are stored as annotations by "llm:<judge>/<prompt version>". The labelling page never shows them, so
+human labels stay blind; agreement with the human labels is measured afterwards with Cohen's kappa
+(--agreement), on labels read in the current codes (taxonomy.read_label), so that labels from before
+j0.6 (H1–H13) can be compared too.
 
 A judge from the same model family as the answering model is refused, because models tend to
 rate their own family's output more favourably.
@@ -31,9 +33,10 @@ from sqlalchemy.orm import Session
 from .config import MODELS, ModelSpec
 from .db import Annotation, Question, Response, Run, SessionLocal, Verification
 from .llm import LLMError, LLMResponse, chat
-from .sandbox import TIMEOUT_MESSAGE, tidy_traceback
+from .sandbox import tidy_traceback
 from .service import model_status, save_annotation
-from .taxonomy import ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, is_truncated, solution_steps
+from .taxonomy import (ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, RUN_STATUSES, STAGE_NOTE, SUBTYPES,
+                       UNDETERMINED, read_label, run_status, solution_steps)
 
 # Bump on any change to the judge prompt or the codebook; it is part of the annotator name.
 # j0.1 -> j0.2 (2026-10-21): H3 now sends misreadings of Turkish number writing to H10 (never used).
@@ -41,11 +44,15 @@ from .taxonomy import ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, is_truncate
 # j0.3 -> j0.4 (2026-10-21): step numbering keeps a displayed formula in one step. j0.2 and j0.3 produced no labels.
 # j0.4 -> j0.5 (2026-10-21): an explicit number-writing rule in the instructions, because with the codebook
 # alone Qwen3 still filed "6,75 -> Rational(6, 75)" under H3.
-JUDGE_VERSION = "j0.5"
+# j0.5 -> j0.6 (2026-11-07): codes E1–E12 instead of H1–H12; E10 for linguistic and numeric notation in both
+# languages, with a subtype and a local-notation flag; H13 replaced by the computed run status; "belirlenemedi"
+# for type and stage. (The proposal called this version j0.4, but j0.4 and j0.5 already name stored labels.)
+JUDGE_VERSION = "j0.6"
 NUMBER_WRITING_RULE = (
-    "Sorudaki \"6,75\" gibi virgüllü ya da \"12.450\" gibi noktalı Türkçe bir sayı çözümde ya da kodda yanlış "
-    "okunduysa (ör. Rational(6, 75) yazmak, sayıyı iki ayrı sayı saymak, binlik noktasını ondalık sanmak) tür H10, "
-    "aşama okumadır; H3 değildir. H3 yalnızca sayının yazımından bağımsız bir aktarma hatasıdır.")
+    "Sorudaki \"6,75\" gibi virgüllü ya da \"12.450\" gibi noktalı Türkçe bir sayı, ya da İngilizce bir soruda "
+    "\"12,450\" gibi binlik virgüllü bir sayı çözümde ya da kodda yanlış okunduysa (ör. Rational(6, 75) yazmak, "
+    "sayıyı iki ayrı sayı saymak, binlik ayırıcıyı ondalık sanmak) tür E10, alt tür E10a, aşama okumadır ve "
+    "local_notation true olur; E3 değildir. E3 yalnızca sayının yazımından bağımsız bir aktarma hatasıdır.")
 
 SYSTEM = ("Sen matematik çözümlerindeki hataları bir kod kitabına göre sınıflandıran titiz bir "
           "değerlendiricisin. Yalnızca istenen JSON nesnesini yazarsın.")
@@ -64,7 +71,9 @@ def codebook_text() -> str:
     types = "\n".join(
         f"- {t.code} {t.name}" + (f" (olağan aşama: {t.stage})" if t.stage else " (model hatası değil, aşama yok)")
         + f": {t.definition} Örnek: {t.example}" for t in ERROR_TYPES.values())
-    return f"Newman aşamaları:\n{stages}\n\nHata türleri:\n{types}"
+    subtypes = "\n".join(f"- {code} {name}: {definition}" for code, (name, definition) in SUBTYPES["E10"].items())
+    return (f"Newman'dan uyarlanmış aşamalar ({STAGE_NOTE}):\n{stages}\n\nHata türleri:\n{types}\n- {UNDETERMINED}: "
+            f"Çıktıda görünür bir hata yoksa ya da hata sınıflandırılamıyorsa.\n\nE10 alt türleri:\n{subtypes}")
 
 
 def numbered_solution(response: Response) -> tuple[str, str, int]:
@@ -87,13 +96,13 @@ def numbered_solution(response: Response) -> tuple[str, str, int]:
 def judge_messages(question: Question, response: Response, verification: Verification) -> tuple[list[dict], int]:
     heading, solution, count = numbered_solution(response)
     unit = "kod satırı" if response.code else "adım"
+    status = run_status(response.finish_reason, response.exec_error)
     facts = [f"Modelin cevabı: {response.extracted_answer or '(cevap çıkarılamadı)'}",
              f"Doğrulayıcının kararı: {STATUS.get(verification.status, verification.status)}"
-             + (f" ({verification.detail})" if verification.detail else "")]
-    if response.finish_reason == "length":
-        facts.append("Çıktı token sınırında kesildi.")
-    if response.exec_error == TIMEOUT_MESSAGE:
-        facts.append("Program 15 saniye içinde bitmedi (zaman aşımı).")
+             + (f" ({verification.detail})" if verification.detail else ""),
+             f"Çalıştırma durumu: {status} ({RUN_STATUSES[status]})"]
+    if status == "zaman_asimi":
+        facts.append("Program 15 saniye içinde bitmedi.")
     user = "\n\n".join([
         "Bir dil modelinin matematik sorusuna verdiği cevap doğrulamadan geçmedi. Görevin, çözümdeki ilk hatayı "
         "bulmak ve aşağıdaki kod kitabına göre etiketlemek.",
@@ -103,14 +112,21 @@ def judge_messages(question: Question, response: Response, verification: Verific
         "## Doğrulama\n" + "\n".join(facts),
         f"## Kod kitabı\n{codebook_text()}",
         "## İstenen çıktı\nYalnızca bir JSON nesnesi yaz:\n"
-        '{"error_type": "H1", "newman_stage": "islem", "first_error_step": 3, "explanation": "..."}\n'
-        "- error_type: kod kitabındaki kodlardan biri; birden çok hata varsa ilkini etiketle.\n"
-        "- newman_stage: okuma, anlama, donusturme, islem ya da kodlama; Y1 ve Y2 için null.\n"
+        '{"error_type": "E1", "error_subtype": null, "local_notation": null, "newman_stage": "islem", '
+        '"first_error_step": 3, "explanation": "..."}\n'
+        f"- error_type: kod kitabındaki kodlardan biri ya da \"{UNDETERMINED}\"; birden çok hata varsa ilkini "
+        "etiketle.\n"
+        "- error_subtype: yalnız E10 için E10a, E10b ya da E10c; öteki türlerde null.\n"
+        "- local_notation: yalnız E10 için; hata bir dilin yerel sayı yazımından (ondalık ya da binlik ayırıcı) "
+        "doğduysa true, doğmadıysa false; öteki türlerde null.\n"
+        f"- newman_stage: okuma, anlama, donusturme, islem, kodlama ya da {UNDETERMINED}; Y1 ve Y2 için null.\n"
         f"- first_error_step: ilk hatanın bulunduğu {unit} numarası; belirlenemiyorsa 0.\n"
         "- explanation: hatayı bir iki cümleyle Türkçe açıkla.\n"
         "Modelin cevabı aslında doğruysa (aynı değerin başka bir yazımı gibi) Y1, soru ya da cevap anahtarı "
         "hatalıysa Y2 seç.\n"
-        f"Türkçe sayı yazımı kuralı: {NUMBER_WRITING_RULE}",
+        "Çıktı kesildiyse (çalıştırma durumu token_siniri ya da zaman_asimi), kesilmeden önce görünür bir hata "
+        f"varsa onu etiketle; yoksa error_type ve newman_stage \"{UNDETERMINED}\" olsun.\n"
+        f"Sayı yazımı kuralı: {NUMBER_WRITING_RULE}",
     ])
     return [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}], count
 
@@ -126,21 +142,27 @@ def parse_label(text: str, step_count: int) -> dict | None:
         return None
     if not isinstance(data, dict):
         return None
-    code = str(data.get("error_type") or "").strip().upper()
-    if code not in ERROR_TYPES:
+    code = str(data.get("error_type") or "").strip()
+    code = UNDETERMINED if code.lower() == UNDETERMINED else code.upper()
+    if code not in ERROR_TYPES and code != UNDETERMINED:
         return None
     stage = None
     if code not in MEASUREMENT_CODES:
         stage = str(data.get("newman_stage") or "").strip().lower()
         stage = _STAGE_ALIASES.get(stage, stage)
-        if stage not in NEWMAN_STAGES:
-            stage = ERROR_TYPES[code].stage   # fall back to the type's usual stage
+        if stage not in NEWMAN_STAGES:   # fall back to the type's usual stage
+            stage = UNDETERMINED if code == UNDETERMINED else ERROR_TYPES[code].stage
+    subtype, local = None, None
+    if code in SUBTYPES:
+        subtype = str(data.get("error_subtype") or "").strip()
+        subtype = next((s for s in SUBTYPES[code] if s.lower() == subtype.lower()), None)
+        local = data.get("local_notation") if isinstance(data.get("local_notation"), bool) else None
     try:
         step = int(data.get("first_error_step") or 0)
     except (TypeError, ValueError):
         step = 0
     note = str(data.get("explanation") or "").strip()
-    return {"error_type": code, "newman_stage": stage,
+    return {"error_type": code, "error_subtype": subtype, "local_notation": local, "newman_stage": stage,
             "first_error_step": step if 0 < step <= step_count else None, "note": note or None}
 
 
@@ -182,6 +204,10 @@ def cohen_kappa(a: list, b: list) -> float | None:
     return 1.0 if expected == 1 else (observed - expected) / (1 - expected)
 
 
+def _current(label: Annotation):
+    return read_label(label.error_type, label.newman_stage, label.error_subtype, label.local_notation)
+
+
 def agreement(session: Session, run_id: int, first: str, second: str) -> dict:
     """Agreement of two annotators on the answers both labelled: error type, Newman stage, first step."""
     labels = session.scalars(select(Annotation).join(Response, Response.id == Annotation.response_id)
@@ -190,8 +216,9 @@ def agreement(session: Session, run_id: int, first: str, second: str) -> dict:
     for label in labels:
         by_response[label.response_id][label.annotator] = label
     both = [(d[first], d[second]) for d in by_response.values() if first in d and second in d]
-    types = [(x.error_type, y.error_type) for x, y in both]
-    stages = [(x.newman_stage, y.newman_stage) for x, y in both if x.newman_stage and y.newman_stage]
+    read = [(_current(x), _current(y)) for x, y in both]   # labels before j0.6 in the current codes
+    types = [(x.error_type, y.error_type) for x, y in read]
+    stages = [(x.stage, y.stage) for x, y in read if x.stage and y.stage]
     steps = [(x.first_error_step, y.first_error_step) for x, y in both if x.first_error_step and y.first_error_step]
 
     def share(pairs: list) -> float | None:
@@ -215,24 +242,27 @@ def agreement_text(a: dict) -> str:
 
 
 def label_table(session: Session, run_id: int, annotator: str) -> str:
-    """How often the annotator chose each error type, per model and strategy.
+    """How often the annotator chose each error type, per model and strategy, in the current codes.
 
-    The last row counts cut-off outputs, which are H13 in addition to their labelled first error.
+    The last rows count the labelled answers by run status (cut at the token limit, program timed out),
+    which is computed and is not an error type.
     """
-    rows = session.execute(select(Annotation.error_type, Response.model_key, Response.strategy,
+    rows = session.execute(select(Annotation, Response.model_key, Response.strategy,
                                   Response.finish_reason, Response.exec_error)
                            .join(Response, Response.id == Annotation.response_id)
                            .where(Response.run_id == run_id, Annotation.annotator == annotator)).all()
     columns = sorted({(model, strategy) for _, model, strategy, _, _ in rows})
-    counts = Counter((code, model, strategy) for code, model, strategy, _, _ in rows)
-    cut = Counter((model, strategy) for _, model, strategy, finish, error in rows if is_truncated(finish, error))
+    counts = Counter((_current(label).error_type, model, strategy) for label, model, strategy, _, _ in rows)
+    status = Counter((run_status(finish, error), model, strategy) for _, model, strategy, finish, error in rows)
     lines = ["| Tür | " + " | ".join(f"{m} {s}" for m, s in columns) + " |",
              "| --- |" + " --- |" * len(columns)]
-    for code, t in ERROR_TYPES.items():
+    names = {code: f"{code} {t.name}" for code, t in ERROR_TYPES.items()} | {UNDETERMINED: "Belirlenemedi"}
+    for code, name in names.items():
         if any(counts[(code, m, s)] for m, s in columns):
-            lines.append(f"| {code} {t.name} | " + " | ".join(str(counts[(code, m, s)]) for m, s in columns) + " |")
-    lines.append("| Yarıda kalan çıktı (H13, ilk hatadan ayrıca) | "
-                 + " | ".join(str(cut[(m, s)]) for m, s in columns) + " |")
+            lines.append(f"| {name} | " + " | ".join(str(counts[(code, m, s)]) for m, s in columns) + " |")
+    for key in ("token_siniri", "zaman_asimi"):
+        lines.append(f"| Çalıştırma durumu: {RUN_STATUSES[key]} | "
+                     + " | ".join(str(status[(key, m, s)]) for m, s in columns) + " |")
     return "\n".join(lines)
 
 
@@ -303,7 +333,8 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             save_annotation(session, response.id, annotator, **label)
             session.commit()
-            print(f"[{i}/{len(todo)}] {response.model_key} {response.strategy} {question.id} → {label['error_type']}"
+            print(f"[{i}/{len(todo)}] {response.model_key} {response.strategy} {question.id} → "
+                  f"{label['error_subtype'] or label['error_type']}"
                   f" / {label['newman_stage'] or '-'} / adım {label['first_error_step'] or '-'}", flush=True)
         if unusable:
             print(f"! {unusable} cevap etiketlenemedi; aynı komutla yeniden denenir", file=sys.stderr)

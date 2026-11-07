@@ -92,7 +92,9 @@ class Verification(Base):
 
 
 class Annotation(Base):
-    """Error labels for wrong answers: Newman stage + error type (see the error taxonomy)."""
+    """Error labels for wrong answers: a stage adapted from Newman + error type (see the error taxonomy).
+
+    Labels up to codebook j0.5 use H1–H13; read them with taxonomy.read_label() next to j0.6 labels."""
 
     __tablename__ = "annotations"
 
@@ -100,7 +102,9 @@ class Annotation(Base):
     response_id: Mapped[int] = mapped_column(ForeignKey("responses.id"), index=True)
     annotator: Mapped[str] = mapped_column(String(64))   # "human" or an LLM name
     newman_stage: Mapped[str | None] = mapped_column(String(32))
-    error_type: Mapped[str | None] = mapped_column(String(8))
+    error_type: Mapped[str | None] = mapped_column(String(16))      # E1–E12, Y1, Y2 or "belirlenemedi"
+    error_subtype: Mapped[str | None] = mapped_column(String(8))    # E10a | E10b | E10c, only for E10
+    local_notation: Mapped[bool | None] = mapped_column(Boolean)    # E10 from a local number notation
     first_error_step: Mapped[int | None] = mapped_column(Integer)
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(default=_now)

@@ -88,8 +88,9 @@ def copy(session: Session, source: Run, target: Run, ids: set[str],
         for a in source_labels.get(response.id, []):
             if (a.annotator, a.created_at) not in have:
                 session.add(Annotation(response_id=clone.id, annotator=a.annotator, newman_stage=a.newman_stage,
-                                       error_type=a.error_type, first_error_step=a.first_error_step, note=a.note,
-                                       created_at=a.created_at))
+                                       error_type=a.error_type, error_subtype=a.error_subtype,
+                                       local_notation=a.local_notation, first_error_step=a.first_error_step,
+                                       note=a.note, created_at=a.created_at))
                 added += 1
     return copied, added
 

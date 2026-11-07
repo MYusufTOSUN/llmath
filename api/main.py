@@ -19,7 +19,8 @@ from llmath.dataset import import_questions
 from llmath.db import Question, Response, Run, SessionLocal, Verification, init_db
 from llmath.service import (available_models, get_or_create_run, model_status, next_to_annotate, record,
                             save_annotation, solve_and_verify, summarize)
-from llmath.taxonomy import ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES
+from llmath.taxonomy import (ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, RUN_STATUSES, STAGE_NOTE, SUBTYPES,
+                             UNDETERMINED)
 
 INTERACTIVE_RUN = "etkileşimli"
 
@@ -47,7 +48,9 @@ class SolveRequest(BaseModel):
 class AnnotationRequest(BaseModel):
     response_id: int
     annotator: str = Field(default="human", min_length=1, max_length=64)
-    error_type: str
+    error_type: str                                            # E1–E12, Y1, Y2 or "belirlenemedi"
+    error_subtype: str | None = None                           # E10a, E10b or E10c; only for E10
+    local_notation: bool | None = None                         # only for E10
     newman_stage: str | None = None
     first_error_step: int | None = Field(default=None, ge=0)   # CoT step or PoT code line; 0 = unclear
     note: str | None = None
@@ -148,7 +151,12 @@ def run_cascade_analysis(run_id: int, cheap: str, strong: str, strong_strategy: 
 def taxonomy() -> dict:
     return {"stages": [{"key": key, "name": name, "definition": definition}
                        for key, (name, definition) in NEWMAN_STAGES.items()],
-            "types": [asdict(t) for t in ERROR_TYPES.values()]}
+            "stage_note": STAGE_NOTE,
+            "types": [asdict(t) for t in ERROR_TYPES.values()],
+            "undetermined": UNDETERMINED,
+            "subtypes": {code: [{"code": sub, "name": name, "definition": definition}
+                                for sub, (name, definition) in subs.items()] for code, subs in SUBTYPES.items()},
+            "run_statuses": RUN_STATUSES}
 
 
 @app.get("/runs/{run_id}/annotation/next")
@@ -164,16 +172,20 @@ def annotation_next(run_id: int, annotator: str = "human", model: str | None = N
 
 @app.post("/annotations")
 def annotate(request: AnnotationRequest) -> dict:
-    if request.error_type not in ERROR_TYPES:
+    if request.error_type not in ERROR_TYPES and request.error_type != UNDETERMINED:
         raise HTTPException(422, f"bilinmeyen hata türü: {request.error_type}")
     if request.newman_stage is not None and request.newman_stage not in NEWMAN_STAGES:
-        raise HTTPException(422, f"bilinmeyen Newman aşaması: {request.newman_stage}")
+        raise HTTPException(422, f"bilinmeyen aşama: {request.newman_stage}")
+    subtypes = SUBTYPES.get(request.error_type, {})
+    if request.error_subtype is not None and request.error_subtype not in subtypes:
+        raise HTTPException(422, f"{request.error_type} için geçersiz alt tür: {request.error_subtype}")
     stage = None if request.error_type in MEASUREMENT_CODES else request.newman_stage   # not a model error
+    local = request.local_notation if subtypes else None
     with SessionLocal() as session:
         if session.get(Response, request.response_id) is None:
             raise HTTPException(404, "yanıt bulunamadı")
         annotation = save_annotation(session, request.response_id, request.annotator, request.error_type,
-                                     stage, request.first_error_step, request.note)
+                                     stage, request.first_error_step, request.note, request.error_subtype, local)
         session.commit()
         return {"id": annotation.id}
 

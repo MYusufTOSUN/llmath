@@ -13,6 +13,7 @@ from .db import Annotation, Question, Response, Run, Verification
 from .llm import ollama_models
 from .prompts import PROMPT_VERSION
 from .solver import SolveResult, solve
+from .taxonomy import run_status
 from .verify import Verdict, verify
 
 
@@ -122,12 +123,14 @@ def next_to_annotate(session: Session, run_id: int, annotator: str, model: str |
                 "question": question.text, "gold": question.gold, "answer": response.extracted_answer,
                 "status": verification.status, "layer": verification.layer, "detail": verification.detail,
                 "solution": response.raw_output, "code": response.code, "exec_stdout": response.exec_stdout,
-                "exec_error": response.exec_error, "finish_reason": response.finish_reason}
+                "exec_error": response.exec_error, "finish_reason": response.finish_reason,
+                "run_status": run_status(response.finish_reason, response.exec_error)}
     return {"done": len(rows) - len(todo), "remaining": len(todo), "done_in_run": done_in_run, "item": item}
 
 
 def save_annotation(session: Session, response_id: int, annotator: str, error_type: str,
-                    newman_stage: str | None, first_error_step: int | None, note: str | None) -> Annotation:
+                    newman_stage: str | None, first_error_step: int | None, note: str | None,
+                    error_subtype: str | None = None, local_notation: bool | None = None) -> Annotation:
     """One label per answer and annotator; saving again replaces the earlier label."""
     annotation = session.scalars(select(Annotation).where(Annotation.response_id == response_id,
                                                           Annotation.annotator == annotator)).first()
@@ -135,6 +138,7 @@ def save_annotation(session: Session, response_id: int, annotator: str, error_ty
         annotation = Annotation(response_id=response_id, annotator=annotator)
         session.add(annotation)
     annotation.error_type, annotation.newman_stage = error_type, newman_stage
+    annotation.error_subtype, annotation.local_notation = error_subtype, local_notation
     annotation.first_error_step, annotation.note = first_error_step, note
     session.flush()
     return annotation
