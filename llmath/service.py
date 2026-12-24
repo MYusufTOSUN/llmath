@@ -99,11 +99,12 @@ def recheck(response: Response, question: Question) -> Verdict:
 
 def next_to_annotate(session: Session, run_id: int, annotator: str, model: str | None = None,
                      skip: frozenset[int] = frozenset(), subset: str | None = None,
-                     strategy: str | None = None) -> dict:
+                     strategy: str | None = None, finished: bool = False) -> dict:
     """The next wrong or unverified answer this annotator has not labelled yet.
 
     Answers come in a fixed pseudo-random order, so a sample of the first N labelled answers is a
     random sample of the run's errors; other annotators' labels are never shown (blind labelling).
+    With `finished`, outputs cut at the token limit or timed out are left out: they often show no error.
     Answers with no solution to read (the decision rows of a refinement run) are left out. `done` and
     `remaining` count the current selection, `done_in_run` the annotator's labels in the whole run.
     """
@@ -119,6 +120,9 @@ def next_to_annotate(session: Session, run_id: int, annotator: str, model: str |
     if strategy:
         query = query.where(Response.strategy == strategy)
     rows = session.execute(query).all()
+    if finished:
+        rows = [row for row in rows if run_status(row[0].finish_reason, row[0].exec_error) == "tamamlandi"
+                and recheck(row[0], row[2]).status != "correct"]
     labelled = set(session.scalars(select(Annotation.response_id).where(Annotation.annotator == annotator)))
     done_in_run = session.scalar(select(func.count()).select_from(Annotation)
                                  .join(Response, Response.id == Annotation.response_id)

@@ -49,6 +49,10 @@
     <h1>Aynı soru, altı model, iki dil</h1>
     <p>Bir soru seç, hangi modelin nerede yanıldığını gör. Hücreye tıklayınca modelin çözümü açılır.</p>
   </section>
+  <section class="page plain" data-head="etiket" hidden>
+    <h1>İlk hatayı bul</h1>
+    <p>Model bu soruları yanlış çözdü. İlk hatalı adıma tıkla, sonra hatanın türünü seç. Emin olmadığını geç.</p>
+  </section>
   <section class="page plain" data-head="alistir" hidden>
     <h1>Bir soru da sen çöz</h1>
     <p>Sorular her seferinde yeni sayılarla üretilir, cevapları SymPy hesaplar. Cevabını istediğin gibi yazabilirsin: 2,5 ya da 5/2.</p>
@@ -95,6 +99,18 @@
     <div class="sheet">
       <div class="trap-head"><div><label for="cmp-set">Soru türü</label><select id="cmp-set"></select></div><div><label for="cmp-q">Soru</label><select id="cmp-q"></select></div></div>
       <div id="cmp"></div>
+    </div>
+  </section>
+
+  <section class="page" data-page="etiket" hidden>
+    <div class="sheet">
+      <p id="lab-count" class="small"></p>
+      <p id="lab-q" class="big"></p>
+      <div class="cols">
+        <article><h2 id="lab-title"></h2><p id="lab-gold"></p><div id="lab-steps"></div></article>
+        <article><h2>Hata türü</h2><form id="lab-form"><div id="lab-types"></div>
+          <div class="row"><button class="go">Kaydet, sonraki</button><button type="button" class="ghost" id="lab-skip">Emin değilim, geç</button></div></form></article>
+      </div>
     </div>
   </section>
 

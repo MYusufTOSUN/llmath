@@ -34,6 +34,7 @@ from llmath.prompts import build_messages  # noqa: E402
 from llmath.sandbox import check_code, run_code  # noqa: E402
 from llmath.solver import program_answer  # noqa: E402
 from llmath.verify import verify  # noqa: E402
+from scripts.build_main_set import turkish_number_fixes  # noqa: E402
 from training.templates_train import T, make  # noqa: E402
 
 OUT = ROOT / "outputs" / "egitim"
@@ -129,7 +130,8 @@ def gsm_train() -> list[dict]:
         if not near or plain(row.question) in texts or key in signatures:
             continue
         offset = near[0] - t
-        rows.append({"id": f"gsm-train-{near[0]}", "text": row.question, "gold": gold[near[0]]})
+        text, _ = turkish_number_fixes(row.question)       # this source writes 1.5 where Turkish has 1,5
+        rows.append({"id": f"gsm-train-{near[0]}", "text": text, "gold": gold[near[0]]})
     return rows
 
 

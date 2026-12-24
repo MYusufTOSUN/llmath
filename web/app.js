@@ -269,11 +269,39 @@ $("practice-form").addEventListener("submit", async (e) => {
 $("new-q").addEventListener("click", newQuestion); $("topic").addEventListener("change", newQuestion);
 $("practice-solve").addEventListener("click", () => { if (!item) return; $("question").value = item.text; location.hash = "coz"; if (status.live && !running) run(item.text); });
 
+/* --- Etiketleme: hakemi sınamak için insan etiketleri ------------------- */
+const lab = { run: null, item: null, step: null, skip: [], target: 40 };
+async function nextLabel() {
+  const r = await getJSON(`runs/${lab.run}/annotation/next?annotator=human&finished=true&subset=P1,P3&skip=${lab.skip.join(",")}`);
+  lab.item = r.item; lab.step = null; $("lab-form").reset();
+  $("lab-count").textContent = r.done >= lab.target ? `${r.done} etiket tamam, hedefe ulaştın. İstersen devam edebilirsin.` : `${r.done} / ${lab.target} etiketlendi`;
+  if (!r.item) { $("lab-q").textContent = "Etiketlenecek cevap kalmadı."; $("lab-steps").innerHTML = ""; return; }
+  const i = r.item, isCode = Boolean(i.code), parts = isCode ? i.code.split("\n") : steps(i.solution);
+  $("lab-q").innerHTML = rich(i.question);
+  $("lab-title").textContent = isCode ? "Modelin programı" : "Modelin çözümü";
+  $("lab-gold").innerHTML = `Doğru cevap <b>${answer(i.gold)}</b>, modelin cevabı <b>${answer(i.answer)}</b>`;
+  $("lab-steps").innerHTML = parts.map((p, k) => (isCode && !p.trim() ? "" : `<button type="button" class="pick${isCode ? " mono" : ""}" data-s="${k + 1}" aria-pressed="false">${isCode ? esc(p) : rich(p)}</button>`)).join("") + (isCode ? `<p class="out">Çıktı: <b>${esc(i.exec_stdout?.trim() || "yok")}</b></p>${i.exec_error ? `<p class="small">${esc(i.exec_error.trim().split("\n").pop())}</p>` : ""}` : "");
+  $("lab-steps").querySelectorAll(".pick").forEach((b) => b.addEventListener("click", () => { lab.step = +b.dataset.s; $("lab-steps").querySelectorAll(".pick").forEach((x) => x.setAttribute("aria-pressed", x === b)); }));
+  window.scrollTo(0, 0);
+}
+$("lab-skip").addEventListener("click", () => { if (lab.item) { lab.skip.push(lab.item.response_id); nextLabel(); } });
+$("lab-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); const type = new FormData(e.target).get("type"); if (!type || !lab.item) return;
+  const r = await fetch("annotations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ response_id: lab.item.response_id, annotator: "human", error_type: type, first_error_step: lab.step }) });
+  if (r.ok) nextLabel(); else $("lab-count").textContent = "Kaydedilemedi, uygulamanın çalıştığını kontrol et.";
+});
+
 /* --- sayfalar ----------------------------------------------------------- */
 const loaders = {
   tuzak: async () => { traps = await getJSON("data/traps.json"); $("trap-q").innerHTML = traps.map((t, i) => `<option value="${i}">${esc(t.text.slice(0, 95))}…</option>`).join(""); showTrap(); results ??= await getJSON("data/results.json"); $("trap-numbers").innerHTML = trapNumbers(results.numbers); },
   sonuclar: async () => { results ??= await getJSON("data/results.json"); showResults(); },
   karsilastir: async () => { cmp = await getJSON("data/answers.json"); $("cmp-set").innerHTML = Object.entries(cmp.sets).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(""); fillQuestions(); },
+  etiket: async () => {
+    const [runs, t] = await Promise.all([getJSON("runs"), getJSON("taxonomy")]);
+    lab.run = runs.find((r) => r.name === "main-2").id;
+    $("lab-types").innerHTML = [...t.types.map((x) => [x.code, x.name, `${x.definition} <i>Örnek: ${esc(x.example)}</i>`]), ["belirlenemedi", "Belirlenemedi", "Görünür bir hata yok ya da türü belli değil."]].map(([c, n, d]) => `<label class="type"><input type="radio" name="type" value="${c}" required><span><b>${esc(n)}${c.length < 4 ? ` (${c})` : ""}</b><small>${d}</small></span></label>`).join("");
+    await nextLabel();
+  },
   alistir: async () => { $("topic").innerHTML = '<option value="">Karışık</option>' + status.topics.map((t) => `<option value="${esc(t)}">${esc(t[0].toLocaleUpperCase("tr") + t.slice(1))}</option>`).join(""); await newQuestion(); },
 };
 const ready = {};

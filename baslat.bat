@@ -1,54 +1,43 @@
 @echo off
-rem LLMath: API'yi ve Streamlit arayuzunu baslatir, arayuzu tarayicida acar.
-rem Proje klasorunde cift tiklayarak calistirin. Zaten aciksa yeniden baslatmaz.
+rem LLMath: uygulamayi baslatir ve tarayicida acar. Cift tiklayarak calistirin.
+rem baslat.bat etiket  -> eski arastirma ekrani (Streamlit)
 setlocal
 cd /d "%~dp0"
 set "PY=.venv\Scripts\python.exe"
 set PYTHONIOENCODING=utf-8
 if not exist "%PY%" (
-    echo Sanal ortam bulunamadi: %PY%
-    echo README'deki kurulum adimlarini uygulayin.
+    echo Sanal ortam bulunamadi. Once kur.bat dosyasini calistirin.
     pause
     exit /b 1
 )
 
-rem Yerel modeller (Qwen) icin Ollama gerekir; aciksa dokunulmaz.
+rem Canli cozum icin Ollama gerekir; yoksa uygulama kayitli cozumlerle acilir.
 tasklist /fi "imagename eq ollama.exe" | find /i "ollama.exe" >nul
 if errorlevel 1 if exist "%LOCALAPPDATA%\Programs\Ollama\ollama app.exe" (
     echo Ollama baslatiliyor...
     start "" "%LOCALAPPDATA%\Programs\Ollama\ollama app.exe"
 )
 
-curl -s -f -o nul http://127.0.0.1:8000/health && goto api_ready
-echo API baslatiliyor...
-start "LLMath API" cmd /k %PY% -m uvicorn api.main:app --port 8000
+curl -s -f -o nul http://127.0.0.1:8000/health && goto ready
+echo LLMath baslatiliyor...
+start "LLMath" cmd /k %PY% -m uvicorn api.main:app --port 8000
 set /a tries=0
-:wait_api
+:wait
 rem ping ~1 sn bekler; timeout komutu konsol girdisi olmadan calismaz
 ping -n 2 127.0.0.1 >nul
-curl -s -f -o nul http://127.0.0.1:8000/health && goto api_ready
+curl -s -f -o nul http://127.0.0.1:8000/health && goto ready
 set /a tries+=1
-if %tries% lss 60 goto wait_api
-echo API 60 saniyede acilmadi; "LLMath API" penceresindeki hataya bakin.
+if %tries% lss 60 goto wait
+echo Uygulama 60 saniyede acilmadi; "LLMath" penceresindeki hataya bakin.
 pause
 exit /b 1
-:api_ready
+:ready
 
-curl -s -f -o nul http://localhost:8501/_stcore/health && goto ui_ready
-echo Arayuz baslatiliyor...
-start "LLMath arayuz" cmd /k %PY% -m streamlit run ui/app.py --server.headless true
-set /a tries=0
-:wait_ui
-ping -n 2 127.0.0.1 >nul
-curl -s -f -o nul http://localhost:8501/_stcore/health && goto ui_ready
-set /a tries+=1
-if %tries% lss 60 goto wait_ui
-echo Arayuz 60 saniyede acilmadi; "LLMath arayuz" penceresindeki hataya bakin.
-pause
-exit /b 1
-:ui_ready
-
-start "" http://localhost:8501
-echo Arayuz: http://localhost:8501   API belgeleri: http://127.0.0.1:8000/docs
-echo Kapatmak icin "LLMath API" ve "LLMath arayuz" pencerelerini kapatin.
+if /i "%~1"=="etiket" (
+    start "LLMath arastirma" cmd /k %PY% -m streamlit run ui/app.py
+    exit /b 0
+)
+start "" http://127.0.0.1:8000
+echo LLMath: http://127.0.0.1:8000
+echo Kapatmak icin "LLMath" penceresini kapatin.
 ping -n 6 127.0.0.1 >nul
