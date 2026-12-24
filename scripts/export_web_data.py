@@ -27,6 +27,7 @@ from llmath.service import recheck  # noqa: E402
 from llmath.taxonomy import ERROR_TYPES, UNDETERMINED, read_label, run_status  # noqa: E402
 from llmath.solver import program_answer  # noqa: E402
 from llmath.verify import Verdict, verify  # noqa: E402
+from scripts.compare_training import SIZES, before_after  # noqa: E402
 
 OUT = ROOT / "web" / "data"
 NAMES = {"gemini-flash-lite": "Gemini 3.5 Flash-Lite", "qwen3-8b-think": "Qwen3 8B (düşünen)", "qwen3-8b": "Qwen3 8B",
@@ -172,6 +173,22 @@ def traps(session, count: int = 8) -> list[dict]:
     return sorted(chosen, key=lambda t: not t["on"]["ok"])[:count]     # what the guard does not solve comes last
 
 
+def own_model(session) -> dict | None:
+    """Our trained models against the same models before training, on the same Turkish questions."""
+    parts, groups = {"cot": "300 Türkçe soru, adım adım", "pot": "300 Türkçe soru, program", "number": "85 sayı sorusu, program"}, []
+    for size, label in SIZES.items():
+        result = before_after(session, size)
+        for key, n in (("cot", 300), ("pot", 300), ("number", 85)):
+            if key in result and result[key]["after"]["n"] == n:         # a half-finished measurement is not shown
+                g = result[key]
+                groups.append({"name": f"Qwen3 {label}: {parts[key]}", "before": g["before"], "after": g["after"],
+                               "won": g["won"], "lost": g["lost"], "p": g["p"]})
+    return groups and {"title": "Kendi eğittiğimiz modeller",
+                       "text": "Küçük modelleri, cevap anahtarıyla doğrulanmış Türkçe çözümlerle eğittik. Ölçümdeki sorular eğitimde "
+                               "kullanılmadı. Çubuklar aynı modelin aynı sorulardaki eğitimden önceki ve sonraki doğruluğunu gösterir.",
+                       "groups": groups} or None
+
+
 def answers(rows, per_set: int = 14) -> dict:
     """A fixed sample of questions with every model's answer; questions the models disagree on come first."""
     cells, texts = defaultdict(dict), {}
@@ -200,7 +217,8 @@ def main() -> None:
     with SessionLocal() as session:
         rows = rows_of(session, "main-2")
         results = {"answers": len(rows), "questions": len({q.id for _, _, q in rows}), "accuracy": accuracy(rows),
-                   "errors": errors(session, rows), "system": system(session), "numbers": numbers(session)}
+                   "errors": errors(session, rows), "system": system(session), "numbers": numbers(session),
+                   "own": own_model(session)}
         shown = [("results", results), ("answers", answers(rows))]
         if trap := traps(session):
             shown.append(("traps", trap))
