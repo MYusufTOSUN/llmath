@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 import httpx
@@ -42,17 +44,61 @@ def sampling(spec: ModelSpec) -> dict:
     return {key: getattr(spec, key) for key in keys if getattr(spec, key) is not None}
 
 
-def _ollama_chat(spec: ModelSpec, messages: list[dict[str, str]], temperature: float) -> LLMResponse:
+def _ollama_payload(spec: ModelSpec, messages: list[dict[str, str]], temperature: float, stream: bool) -> dict:
     options = {"temperature": temperature, "num_ctx": spec.num_ctx, "num_predict": spec.max_tokens}
     options.update({key: getattr(spec, key) for key in ("top_p", "top_k", "seed") if getattr(spec, key) is not None})
     payload: dict = {
         "model": spec.model,
         "messages": messages,
-        "stream": False,
+        "stream": stream,
         "options": options,
     }
     if spec.think is not None:
         payload["think"] = spec.think
+    return payload
+
+
+def stream_chat(spec: ModelSpec, messages: list[dict[str, str]]) -> Iterator[tuple[str, str | LLMResponse]]:
+    """One model call as it is written: ("thinking", piece) and ("text", piece), then ("done", LLMResponse).
+
+    Closing the generator closes the connection, and Ollama stops generating. Cloud models are called
+    without streaming and arrive as one piece.
+    """
+    if spec.provider != "ollama":
+        response = chat(spec, messages)
+        yield "text", response.text
+        yield "done", response
+        return
+    text, thinking, last = [], [], {}
+    start = time.perf_counter()
+    try:
+        with httpx.stream("POST", f"{OLLAMA_URL}/api/chat", timeout=httpx.Timeout(900, connect=10),
+                          json=_ollama_payload(spec, messages, spec.temperature, stream=True)) as reply:
+            if reply.status_code >= 400:
+                raise LLMError(f"Ollama isteği başarısız ({reply.status_code}): {reply.read().decode()[:300]}")
+            for line in reply.iter_lines():
+                if not line:
+                    continue
+                last = json.loads(line)
+                if last.get("error"):
+                    raise LLMError(f"Ollama hatası: {last['error']}")
+                message = last.get("message") or {}
+                if message.get("thinking"):
+                    thinking.append(message["thinking"])
+                    yield "thinking", message["thinking"]
+                if message.get("content"):
+                    text.append(message["content"])
+                    yield "text", message["content"]
+    except httpx.HTTPError as exc:
+        raise LLMError(f"Ollama isteği başarısız: {exc}") from exc
+    yield "done", LLMResponse(
+        text="".join(text), reasoning="".join(thinking) or None, input_tokens=last.get("prompt_eval_count"),
+        output_tokens=last.get("eval_count"), latency_ms=int((time.perf_counter() - start) * 1000),
+        cost_usd=0.0, finish_reason=last.get("done_reason"))
+
+
+def _ollama_chat(spec: ModelSpec, messages: list[dict[str, str]], temperature: float) -> LLMResponse:
+    payload = _ollama_payload(spec, messages, temperature, stream=False)
     start = time.perf_counter()
     try:
         response = httpx.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=900)

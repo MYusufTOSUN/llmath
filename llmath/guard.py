@@ -1,0 +1,80 @@
+"""Number guard: rewrite the Turkish numbers of a question before a model sees it.
+
+Models that answer with a program often copy a Turkish decimal into the code with its comma, so that
+"8,4" becomes Rational(8, 4) = 2. The program runs without an error and prints a wrong answer. The guard
+removes the cause: 8,4 -> 8.4, 12.450 -> 12450, 1.250,75 -> 1250.75. The numbers keep their values; only
+the way they are written changes.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from .normalize import _TEXT_NUMBER, _convention_of, number_convention
+
+# Formulas are left alone: MATH questions write numbers the English way inside $...$
+_FORMULA = re.compile(r"\$\$.*?\$\$|\$[^$\n]+\$|\\\(.*?\\\)|\\\[.*?\\\]", re.DOTALL)
+_DECIMAL_COMMA_LATEX = re.compile(r"(\d)\{,\}(\d)")
+
+
+@dataclass(frozen=True)
+class Change:
+    before: str
+    after: str
+
+
+def _plain(token: str, thousands: bool) -> str | None:
+    """The token in plain notation (dot decimal, no separators), or None when it stays as it is."""
+    kind = _convention_of(token)
+    if kind == "tr":
+        return token.replace(".", "").replace(",", ".")
+    if kind is None and re.fullmatch(r"\d{1,3},\d{3}", token):     # 3,125 in a Turkish question is a decimal
+        return token.replace(",", ".")
+    if kind is None and thousands and re.fullmatch(r"\d{1,3}\.\d{3}", token):
+        return token.replace(".", "")
+    return None
+
+
+def protect_numbers(text: str, lang: str = "tr") -> tuple[str, list[Change]]:
+    """The question with its Turkish numbers rewritten, and what was changed.
+
+    English questions are returned unchanged. A coordinate such as "(3,5)", a list such as "1,2,3" and a
+    date are not numbers with a decimal comma and stay as they are. When the text itself writes decimals
+    the English way ("3.5"), "1.250" is not taken for a Turkish 1250.
+    """
+    if lang != "tr":
+        return text, []
+    thousands = number_convention(_FORMULA.sub(" ", text)) != "en"
+    changes: list[Change] = []
+
+    def rewrite(part: str) -> str:
+        def one(match: re.Match) -> str:
+            before = part[match.start() - 1] if match.start() else ""
+            after = part[match.end()] if match.end() < len(part) else ""
+            token = match.group(0)
+            inside_pair = before in "([{" and after in ")]}" and before and after
+            plain = None if inside_pair else _plain(token, thousands)
+            if plain is None:
+                return token
+            changes.append(Change(token, plain))
+            return plain
+        return _TEXT_NUMBER.sub(one, part)
+
+    out, last = [], 0
+    for formula in _FORMULA.finditer(text):
+        out += [rewrite(text[last:formula.start()]), formula.group(0)]
+        last = formula.end()
+    out.append(rewrite(text[last:]))
+    return "".join(out), changes
+
+
+def split_numbers(question: str, code: str | None) -> list[str]:
+    """Turkish decimals of the question that the program split at the comma: ["8,4 → 8 ve 4"]."""
+    found = []
+    if not code:
+        return found
+    for whole, part in dict.fromkeys(re.findall(r"(?<![\d.,(])(\d+),(\d+)(?![\d,])", _FORMULA.sub(" ", question))):
+        if re.search(rf"(?<![\d.]){whole}\s*,\s*{part}(?![\d.])", code):
+            found.append(f"{whole},{part} → {whole} ve {part}")
+    return found
