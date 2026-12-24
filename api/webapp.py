@@ -26,7 +26,7 @@ from llmath.verify import verify
 router = APIRouter(prefix="/app", tags=["uygulama"])
 _turn = threading.Lock()
 # Models offered for solving, best first. Thinking variants are used by the pipeline itself.
-SOLVERS = ("qwen3-8b", "llama3.1-8b")
+SOLVERS = ("qwen3-8b", "llmath-8b", "llama3.1-8b")
 MAX_QUESTION = 4000
 
 

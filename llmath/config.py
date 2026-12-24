@@ -53,6 +53,9 @@ MODELS: dict[str, ModelSpec] = {
         ModelSpec("qwen3-8b", "ollama", "qwen3:8b", "Qwen3 8B (yerel)", "Alibaba", think=False),
         ModelSpec("qwen3-8b-think", "ollama", "qwen3:8b", "Qwen3 8B, düşünme açık (yerel)", "Alibaba",
                   think=True, top_k=20, **REASONING),
+        # Qwen3 8B fine-tuned in this project on verified Turkish solutions (training/)
+        ModelSpec("llmath-8b", "ollama", "llmath-8b", "LLMath 8B (kendi eğittiğimiz)", "LLMath", think=False,
+                  base="Alibaba"),
         ModelSpec("llama3.1-8b", "ollama", "llama3.1:8b", "Llama 3.1 8B (yerel)", "Meta"),
         # Ollama's deepseek-r1:8b is DeepSeek-R1 distilled onto Qwen3-8B (ollama show: architecture qwen3)
         ModelSpec("deepseek-r1-8b", "ollama", "deepseek-r1:8b", "DeepSeek-R1 8B (yerel)", "DeepSeek",
