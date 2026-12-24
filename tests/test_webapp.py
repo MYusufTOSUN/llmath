@@ -61,3 +61,20 @@ def test_every_template_accepts_its_own_key(client):
     for name in TEMPLATES:
         _, gold, _, _ = webapp.practice_item(f"{name}.7")
         assert client.post("/app/practice", json={"id": f"{name}.7", "answer": gold}).json()["status"] == "correct", name
+
+
+def test_other_devices_reach_only_the_app():
+    phone = "192.168.1.20"
+    for path in ("/", "/app.js", "/app/solve", "/data/results.json", "/vendor/katex/katex.min.js"):
+        assert webapp.visitor_may_open(phone, path)
+    for path in ("/annotations", "/runs", "/runs/14/annotation/next", "/docs", "/openapi.json", "/solve"):
+        assert not webapp.visitor_may_open(phone, path) and webapp.visitor_may_open("127.0.0.1", path)
+    assert not webapp.visitor_may_open(None, "/runs")
+
+
+def test_phone_address_is_given_only_when_asked_for(monkeypatch):
+    monkeypatch.delenv("LLMATH_PHONE_PORT", raising=False)
+    assert webapp.phone_address() is None
+    monkeypatch.setenv("LLMATH_PHONE_PORT", "8000")
+    address = webapp.phone_address()
+    assert address is None or address.endswith(":8000")

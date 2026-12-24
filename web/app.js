@@ -319,6 +319,10 @@ const booted = (async () => {
   $("model").innerHTML = status.models.filter((m) => m.available).map((m) => `<option value="${esc(m.key)}">${esc(m.label.replace(" (yerel)", ""))}</option>`).join("");
   $("model").hidden = !status.live; $("trap-run").disabled = !status.live;
   if (!status.live) note("Yerel model bulunamadı, uygulama kayıtlı çözümlerle açıldı. Örnek soruları seçip izleyebilirsin.");
+  if (status.phone) {
+    $("phone").hidden = false; const q = qrcode(0, "M"); q.addData(status.phone); q.make();
+    $("qr-code").innerHTML = q.createSvgTag({ cellSize: 8, margin: 16, scalable: true }); $("qr-url").textContent = status.phone;
+  }
   $("examples").innerHTML = examples.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}</button>`).join("");
   $("examples").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { const x = examples[b.dataset.i]; $("question").value = x.text; if (!status.live && !running) run(x.text, x); else $("question").focus(); }));
 })();
@@ -327,5 +331,6 @@ booted.then(() => {   // boş sayfa yerine bitmiş bir örnek
   if (!x || running || $("question").value) return;
   $("question").value = x.text; run(x.text, x, true); $("empty").hidden = false; if (!status.live) $("notice").hidden = false;
 });
+$("phone").addEventListener("click", () => $("qr").showModal()); $("qr-close").addEventListener("click", () => $("qr").close());
 addEventListener("hashchange", show); show();
 }

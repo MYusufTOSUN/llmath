@@ -7,7 +7,9 @@ one model on one GPU, so requests take turns; a waiting request is told so.
 from __future__ import annotations
 
 import json
+import os
 import random
+import socket
 import threading
 import zlib
 from collections.abc import Iterator
@@ -41,6 +43,26 @@ class SolveBody(BaseModel):
 class PracticeAnswer(BaseModel):
     id: str = Field(max_length=80)
     answer: str = Field(min_length=1, max_length=200)
+
+
+def phone_address() -> str | None:
+    """Address for a phone on the same network, only when the app was started for it (baslat.bat telefon)."""
+    port = os.getenv("LLMATH_PHONE_PORT")
+    if not port:
+        return None
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))      # sends nothing; only asks which local address would be used
+            return f"http://{probe.getsockname()[0]}:{port}"
+        except OSError:
+            return None
+
+
+def visitor_may_open(host: str | None, path: str) -> bool:
+    """Other devices get the web app only: no labelling, no stored runs, no API documentation."""
+    if host in ("127.0.0.1", "::1", "testclient"):
+        return True
+    return path == "/" or path.startswith(("/app/", "/data/", "/vendor/")) or path in ("/app.js", "/app.css", "/index.html")
 
 
 def pick(key: str | None) -> ModelSpec:
@@ -81,7 +103,7 @@ def _stream(events: Iterator[dict]) -> StreamingResponse:
 def status() -> dict:
     ready = {m["key"]: m for m in available_models()}
     models = [ready[key] for key in SOLVERS if key in ready]
-    return {"live": any(m["available"] for m in models), "models": models,
+    return {"phone": phone_address(), "live": any(m["available"] for m in models), "models": models,
             "topics": sorted({t.topic for t in TEMPLATES.values()})}
 
 

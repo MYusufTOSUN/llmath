@@ -8,7 +8,8 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -24,6 +25,7 @@ from llmath.taxonomy import (ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, RUN_
                              UNDETERMINED)
 
 from .webapp import router as webapp_router
+from .webapp import visitor_may_open
 
 INTERACTIVE_RUN = "etkileşimli"
 
@@ -37,6 +39,13 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="LLMath API", version=__version__, lifespan=lifespan)
+
+
+@app.middleware("http")
+async def only_the_app_for_visitors(request: Request, call_next):
+    if not visitor_may_open(request.client.host if request.client else None, request.url.path):
+        return JSONResponse({"detail": "Bu sayfa yalnız LLMath'in çalıştığı bilgisayardan açılır."}, 403)
+    return await call_next(request)
 
 
 class SolveRequest(BaseModel):

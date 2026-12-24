@@ -1,5 +1,6 @@
 @echo off
 rem LLMath: uygulamayi baslatir ve tarayicida acar. Cift tiklayarak calistirin.
+rem baslat.bat telefon -> ayni Wi-Fi agindaki telefonlar da QR kodla baglanabilir
 rem baslat.bat etiket  -> eski arastirma ekrani (Streamlit)
 setlocal
 cd /d "%~dp0"
@@ -20,7 +21,12 @@ if errorlevel 1 if exist "%LOCALAPPDATA%\Programs\Ollama\ollama app.exe" (
 
 curl -s -f -o nul http://127.0.0.1:8000/health && goto ready
 echo LLMath baslatiliyor...
-start "LLMath" cmd /k %PY% -m uvicorn api.main:app --port 8000
+set "HOST=127.0.0.1"
+if /i "%~1"=="telefon" (
+    set "HOST=0.0.0.0"
+    set "LLMATH_PHONE_PORT=8000"
+)
+start "LLMath" cmd /k %PY% -m uvicorn api.main:app --host %HOST% --port 8000
 set /a tries=0
 :wait
 rem ping ~1 sn bekler; timeout komutu konsol girdisi olmadan calismaz

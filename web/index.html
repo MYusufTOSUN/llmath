@@ -20,6 +20,7 @@
       <a href="#karsilastir">Karşılaştır</a>
       <a href="#alistir">Alıştır</a>
     </div>
+    <button type="button" id="phone" class="phone" hidden>Telefonda aç</button>
   </nav>
   <section class="page" data-head="coz">
     <form id="ask" class="label">
@@ -125,8 +126,10 @@
     </div>
   </section>
 </main>
+<dialog id="qr"><h2>Telefonunla okut</h2><div id="qr-code"></div><p id="qr-url"></p><p class="small">Telefon bu bilgisayarla aynı Wi-Fi ağında olmalı.</p><button type="button" class="ghost" id="qr-close">Kapat</button></dialog>
 <footer>LLMath · Selçuk Üniversitesi Bilgisayar Mühendisliği · Yapay zekâ yanılabilir, etiket doğruluğun garantisi değildir.</footer>
 <script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/qrcode/qrcode.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

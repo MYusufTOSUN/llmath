@@ -32,6 +32,11 @@ nav{display:flex;align-items:center;gap:8px 28px;flex-wrap:wrap;max-width:1240px
 .cover [data-head=coz]{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px 52px;align-items:center}
 .plain p{max-width:66ch;font-size:18px;color:#e5ebff;margin:0}
 .pitch p{font-size:17px;color:#e5ebff;max-width:46ch}
+.phone{margin-left:auto;height:42px;padding:0 16px;border:1.5px solid #ffffff80;border-radius:6px;background:transparent;color:#fff;font-weight:600;cursor:pointer}
+.phone:hover{background:#fff;color:var(--deep)}
+dialog{border:0;border-radius:6px;padding:26px 30px;text-align:center;color:var(--ink);max-width:min(92vw,460px);box-shadow:0 20px 60px #0f216680}
+dialog::backdrop{background:#1a2145b3}
+#qr-code svg{width:min(340px,74vw);height:auto;display:block;margin:0 auto}#qr-url{font-size:20px;font-weight:650;margin:8px 0}
 /* defter etiketi */
 .label{background:#fff;color:var(--ink);padding:16px 20px 18px;border-radius:4px;box-shadow:0 2px 0 #14297a,0 14px 30px #0f216666;outline:1.5px solid var(--red);outline-offset:-8px}
 .label>label{font-weight:650;display:block;margin:4px 0 2px}
@@ -167,6 +172,7 @@ footer{padding:18px max(5vw,16px) 26px;font-size:14px;color:var(--soft);backgrou
   .cols{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:600px){
+  .phone{display:none}
   nav{padding:12px 0 18px}
   .cover{padding-bottom:28px}
   .tabs{flex-wrap:nowrap;overflow-x:auto;margin-right:-16px;scrollbar-width:none}.tabs a{flex:none}
