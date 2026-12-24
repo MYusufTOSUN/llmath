@@ -215,11 +215,11 @@ function gap(method) {
   }).join("") + '<div class="axis"><span></span><div><span>%0</span><span>%50</span><span>%100</span></div><span>puan</span></div>';
 }
 function heat() {
-  const e = results.errors, codes = [...Object.keys(e.types), "belirlenemedi"].filter((c) => e.models.some((m) => m.types[c]));
-  const total = (c) => e.models.reduce((s, m) => s + (m.types[c] || 0), 0); codes.sort((a, b) => (a === "belirlenemedi") - (b === "belirlenemedi") || total(b) - total(a));
+  const e = results.errors, last = ["belirlenemedi", "etiketsiz"], rest = { belirlenemedi: "Belirlenemedi", etiketsiz: "Henüz etiketlenmedi" }, codes = [...Object.keys(e.types), ...last].filter((c) => e.models.some((m) => m.types[c]));
+  const total = (c) => e.models.reduce((s, m) => s + (m.types[c] || 0), 0); codes.sort((a, b) => last.indexOf(a) - last.indexOf(b) || total(b) - total(a));
   return `<div class="scroll"><table class="heat"><thead><tr><th>Hata türü</th>${e.models.map((m) => `<th>${esc(m.name)}<br><span class="small">${m.wrong} yanlış</span></th>`).join("")}</tr></thead><tbody>${codes.map((c) => {
     const t = e.types[c];
-    return `<tr title="${esc(t ? `${t.definition} Örnek: ${t.example}` : "Çıktı yarıda kesildi ya da görünür bir hata yok.")}"><td>${esc(t ? t.name : "Belirlenemedi")}</td>${e.models.map((m) => { const k = m.types[c] || 0, s = k / (m.wrong || 1); return `<td class="v" style="background:rgb(36 71 201/${(Math.min(1, s * 1.6) * 0.85).toFixed(2)});color:${s > 0.3 ? "#fff" : "inherit"}">${k || ""}</td>`; }).join("")}</tr>`;
+    return `<tr title="${esc(t ? `${t.definition} Örnek: ${t.example}` : c === "etiketsiz" ? "Bu yanlış cevapların hatası henüz belirlenmedi." : "Çıktı yarıda kesildi ya da görünür bir hata yok.")}"><td>${esc(t ? t.name : rest[c])}</td>${e.models.map((m) => { const k = m.types[c] || 0, s = k / (m.wrong || 1); return `<td class="v" style="background:rgb(36 71 201/${(Math.min(1, s * 1.6) * 0.85).toFixed(2)});color:${s > 0.3 ? "#fff" : "inherit"}">${k || ""}</td>`; }).join("")}</tr>`;
   }).join("")}</tbody></table></div>`;
 }
 function showResults() {

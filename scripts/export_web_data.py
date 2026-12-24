@@ -21,11 +21,12 @@ from sqlalchemy import select  # noqa: E402
 
 from llmath.cascade import mcnemar_exact, wilson  # noqa: E402
 from llmath.db import Annotation, Question, Response, Run, SessionLocal  # noqa: E402
-from llmath.guard import split_numbers  # noqa: E402
-from llmath.sandbox import tidy_traceback  # noqa: E402
+from llmath.guard import repair_split, split_numbers  # noqa: E402
+from llmath.sandbox import run_code, tidy_traceback  # noqa: E402
 from llmath.service import recheck  # noqa: E402
 from llmath.taxonomy import ERROR_TYPES, UNDETERMINED, read_label, run_status  # noqa: E402
-from llmath.verify import Verdict  # noqa: E402
+from llmath.solver import program_answer  # noqa: E402
+from llmath.verify import Verdict, verify  # noqa: E402
 
 OUT = ROOT / "web" / "data"
 NAMES = {"gemini-flash-lite": "Gemini 3.5 Flash-Lite", "qwen3-8b-think": "Qwen3 8B (düşünen)", "qwen3-8b": "Qwen3 8B",
@@ -129,6 +130,20 @@ def number_run(session) -> str:
     return "sistem-sayi-2" if len(rows_of(session, "sistem-sayi-2")) >= 85 * 3 else "sistem-sayi-1"
 
 
+def program_side(row, repair: bool) -> dict:
+    """One stored program for the trap page. With the guard on, a decimal it split is put back together and the
+    program runs again, exactly as the pipeline does (the first number test was run before that step existed)."""
+    r, v, q = row
+    side = {"code": r.code, "answer": r.extracted_answer, "ok": v.status == "correct"}
+    if repair and r.code:
+        code, repaired = repair_split(q.text, r.code)
+        if repaired:
+            answer, _ = program_answer(run_code(code))
+            side = {"code": code, "answer": answer, "repaired": repaired,
+                    "ok": verify(q.gold, answer, q.answer_type, lang="tr", question=q.text).status == "correct"}
+    return {**side, "split": split_numbers(q.text, side["code"])}
+
+
 def numbers(session) -> dict:
     """The decimal-comma trap: Turkish programs of the two number sets, before and after the guard."""
     out = {}
@@ -136,8 +151,8 @@ def numbers(session) -> dict:
         rows = [(r, v, q) for name in runs for r, v, q in rows_of(session, name)
                 if (r.model_key, r.strategy, q.lang) == ("qwen3-8b", "pot", "tr")]
         if rows:
-            out[key] = {"correct": share([v.status == "correct" for _, v, _ in rows]),
-                        "split": share([bool(split_numbers(q.text, r.code)) for r, _, q in rows])}
+            sides = [program_side(row, repair=key == "after") for row in rows]
+            out[key] = {"correct": share([s["ok"] for s in sides]), "split": share([bool(s["split"]) for s in sides])}
     return out
 
 
@@ -147,18 +162,14 @@ def traps(session, count: int = 8) -> list[dict]:
         return {q.id: (r, v, q) for name in names for r, v, q in rows_of(session, name)
                 if (r.model_key, r.strategy, q.lang) == ("qwen3-8b", "pot", "tr")}
     before, after = programs(("numfmt-1", "numfmt-kumas-1")), programs((number_run(session),))
-    def side(row) -> dict:
-        r, v, q = row
-        return {"code": r.code, "answer": r.extracted_answer, "split": split_numbers(q.text, r.code),
-                "ok": v.status == "correct"}
     chosen, used = [], Counter()
     for qid in sorted(before):
         row = before[qid]
         kind = qid.split("-")[1]
         if qid in after and row[1].status != "correct" and split_numbers(row[2].text, row[0].code) and used[kind] < 4:
             used[kind] += 1
-            chosen.append({"id": qid, "text": row[2].text, "gold": row[2].gold, "off": side(row), "on": side(after[qid])})
-    return chosen[:count]
+            chosen.append({"id": qid, "text": row[2].text, "gold": row[2].gold, "off": program_side(row, False), "on": program_side(after[qid], True)})
+    return sorted(chosen, key=lambda t: not t["on"]["ok"])[:count]     # what the guard does not solve comes last
 
 
 def answers(rows, per_set: int = 14) -> dict:

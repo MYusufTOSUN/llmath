@@ -47,3 +47,29 @@ jobs:
           .venv/bin/python -m pytest -q tests 2>&1 | tee /tmp/test.log
           echo "::notice title=testler ${{ matrix.os }}::$(tail -1 /tmp/test.log)"
         shell: bash
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Kurulum ve çözüm
+        shell: pwsh
+        run: |
+          cmd /c kur.bat modelsiz
+          if ($LASTEXITCODE) { exit 1 }
+          if (Test-Path llmath/model.json) { .venv\Scripts\python.exe -m llmath.get_model }
+          else {
+            curl.exe -sSL -o $env:TEMP\m.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
+            .venv\Scripts\python.exe -m llmath.get_model --gguf $env:TEMP\m.gguf
+          }
+          if ($LASTEXITCODE) { Get-Content runtime/motor.log -Tail 40; exit 1 }
+          Write-Output "::notice title=hız windows::$(Get-Content runtime/ayar.json)"
+          Start-Process -FilePath .venv\Scripts\python.exe -ArgumentList '-m','uvicorn','api.main:app','--port','8000'
+          for ($i = 0; $i -lt 60; $i++) { curl.exe -s -f -o NUL http://127.0.0.1:8000/health; if (!$LASTEXITCODE) { break }; Start-Sleep 1 }
+          '{"text":"Bir defter 12 TL. 4 defter alan biri 100 TL verirse para ustu kac TL olur?","model":"llmath","deep":false}' | Set-Content soru.json -Encoding utf8NoBOM
+          curl.exe -s -N --max-time 600 -X POST http://127.0.0.1:8000/app/solve -H 'Content-Type: application/json' -d '@soru.json' -o cozum.txt
+          Write-Output "::notice title=çözüm windows::$((Get-Content cozum.txt -Tail 1 -Encoding utf8).Substring(0, 200))"
