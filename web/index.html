@@ -15,6 +15,7 @@
     <a class="brand" href="#coz">LLMath</a>
     <div class="tabs">
       <a href="#coz">Çöz</a>
+      <a href="#denetle">Çözümümü denetle</a>
       <a href="#tuzak">Virgül tuzağı</a>
       <a href="#sonuclar">Sonuçlar</a>
       <a href="#karsilastir">Karşılaştır</a>
@@ -37,6 +38,10 @@
       <p>LLMath soruyu iki ayrı yöntemle çözer, hesapları yeniden yapar ve sonuca güven etiketi koyar. Hepsi bu bilgisayarda çalışır.</p>
       <div id="examples" class="chips" aria-label="Örnek sorular"></div>
     </div>
+  </section>
+  <section class="page plain" data-head="denetle" hidden>
+    <h1>İlk hatan hangi satırda?</h1>
+    <p>Çözümünü defterine yazdığın gibi, her satıra bir adım yaz. Hesapları ve denklem adımlarını SymPy yeniden yapar, ilk hatanın yerini gösterir.</p>
   </section>
   <section class="page plain" data-head="tuzak" hidden>
     <h1>Yapay zekâ “8,4”ü nasıl 2 yapıyor?</h1>
@@ -79,6 +84,19 @@
         <li><b>Hesaplar denetlenir.</b> Çözümdeki işlemler modelsiz olarak yeniden yapılır.</li>
         <li><b>Karar verilir.</b> Sonuçlar uyuşursa cevap güvenilirdir. Uyuşmazsa model derin düşünür; yine uyuşmazsa cevap şüpheli sayılır.</li>
       </ol>
+    </div>
+  </section>
+
+  <section class="page" data-page="denetle" hidden>
+    <div class="sheet">
+      <div class="cols">
+        <article><form id="att-form">
+          <h2><label for="att-q">Soru</label></h2><textarea id="att-q" rows="2" maxlength="4000" placeholder="İstersen boş bırak. Yazarsan LLMath soruyu kendisi de çözer."></textarea>
+          <h2 style="margin-top:18px"><label for="att-a">Çözümün</label></h2><textarea id="att-a" rows="6" maxlength="4000" placeholder="2x + 5 = 15&#10;2x = 10&#10;x = 5"></textarea>
+          <div class="row"><button class="go" id="att-go">Denetle</button><button type="button" class="ghost" id="att-sample">Örnek göster</button></div>
+        </form></article>
+        <article><h2>Öğretmenin kalemi</h2><div id="att-out" aria-live="polite"><p class="small">Denetlenen satırların yanında işaret çıkar.</p></div></article>
+      </div>
     </div>
   </section>
 

@@ -63,6 +63,14 @@ def test_every_template_accepts_its_own_key(client):
         assert client.post("/app/practice", json={"id": f"{name}.7", "answer": gold}).json()["status"] == "correct", name
 
 
+def test_attempt_is_checked_without_a_model(client):
+    body = {"text": "4(x - 3) = 20\n4x - 3 = 20\nx = 23/4"}
+    result = client.post("/app/attempt", json=body).json()
+    assert result["first"] == 2 and result["agrees"] is None
+    assert client.post("/app/attempt", json={**body, "reference": "8"}).json()["agrees"] is False
+    assert client.post("/app/attempt", json={"text": ""}).status_code == 422
+
+
 def test_other_devices_reach_only_the_app():
     phone = "192.168.1.20"
     for path in ("/", "/app.js", "/app/solve", "/data/results.json", "/vendor/katex/katex.min.js"):

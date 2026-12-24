@@ -18,6 +18,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from llmath.attempt import check_attempt, same_answer
 from llmath.config import MODELS, ModelSpec
 from llmath.llm import LLMError
 from llmath.pipeline import program_events, solve_events
@@ -38,6 +39,11 @@ class SolveBody(BaseModel):
     lang: str = Field(default="tr", pattern="^(tr|en)$")
     guard: bool = True
     deep: bool = True
+
+
+class Attempt(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_QUESTION)
+    reference: str | None = Field(default=None, max_length=300)     # LLMath's answer, once it has one
 
 
 class PracticeAnswer(BaseModel):
@@ -116,6 +122,13 @@ def solve(body: SolveBody) -> StreamingResponse:
 def program(body: SolveBody) -> StreamingResponse:
     """The program method alone: the same question with the guard on or off."""
     return _stream(program_events(body.text.strip(), pick(body.model), body.lang, body.guard))
+
+
+@router.post("/attempt")
+def attempt(body: Attempt) -> dict:
+    """A student's own solution, checked line by line; needs no model."""
+    result = check_attempt(body.text)
+    return {**result, "agrees": same_answer(result["answer"], body.reference) if body.reference else None}
 
 
 def practice_item(item_id: str) -> tuple[str, str, str, str]:

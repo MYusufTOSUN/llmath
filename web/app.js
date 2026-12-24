@@ -270,6 +270,36 @@ $("practice-form").addEventListener("submit", async (e) => {
 $("new-q").addEventListener("click", newQuestion); $("topic").addEventListener("change", newQuestion);
 $("practice-solve").addEventListener("click", () => { if (!item) return; $("question").value = item.text; location.hash = "coz"; if (status.live && !running) run(item.text); });
 
+/* --- Çözümümü denetle --------------------------------------------------- */
+const SAMPLES = [
+  ["3 eksiğinin 4 katı 20 olan sayı kaçtır?", "4(x - 3) = 20\n4x - 3 = 20\n4x = 23\nx = 23/4"],
+  ["Kilosu 32,5 TL olan elmadan 3 kg alan biri 200 TL veriyor. Kaç TL para üstü alır?", "3 × 32,5 = 97,5\n200 - 97,5 = 112,5\nCevap: 112,5"],
+  ["x² - 5x + 6 = 0 denkleminin kökleri toplamı kaçtır?", "x² - 5x + 6 = 0\n(x - 2)(x - 3) = 0\nx = 2 veya x = 3\n2 + 3 = 5"],
+];
+let sample = 0;
+const attempt = async (text, reference) => {
+  const r = await fetch("app/attempt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, reference }) });
+  if (!r.ok) throw new Error("Çözüm okunamadı."); return r.json();
+};
+function attemptHTML(r) {
+  const head = r.first ? `<div class="doubt"><span class="stamp">${QUERY}İlk hata ${r.first}. satırda</span></div>` : r.checked ? `<span class="stamp">${TICK}Hesaplar doğru</span>` : `<p>Bu satırlarda yeniden yapabileceğim bir hesap ya da tek bilinmeyenli denklem bulamadım.</p>`;
+  return head + `<ol class="lines">${r.lines.map((l) => `<li class="${l.number === r.first ? "wrong" : ""}">${esc(l.text)}${l.ok ? (l.kind ? '<span class="mark">✓</span>' : "") : l.number === r.first ? `<span class="mark bad">${esc(l.notes[0])}</span>` : ""}</li>`).join("")}</ol>` + (r.first ? '<p class="small">Sonraki satırlar bu hatanın devamı olabilir, önce bunu düzelt.</p>' : "") + '<div id="att-model"></div>';
+}
+$("att-sample").addEventListener("click", () => { [$("att-q").value, $("att-a").value] = SAMPLES[sample++ % SAMPLES.length]; $("att-form").requestSubmit(); });
+$("att-form").addEventListener("submit", async (e) => {
+  e.preventDefault(); if (running) return running.abort();
+  const text = $("att-a").value.trim(), question = $("att-q").value.trim(); if (!text) return $("att-a").focus();
+  try {
+    const r = await attempt(text); $("att-out").innerHTML = attemptHTML(r);
+    await booted; if (!question || !status.live) return;
+    $("att-go").textContent = "Durdur"; $("att-model").innerHTML = '<p class="cursor">LLMath soruyu kendisi çözüyor</p>';
+    let outcome = null;
+    await stream("app/solve", { text: question, model: $("model").value || null }, (ev) => { if (ev.type === "error") throw new Error(ev.message); if (ev.type === "result") outcome = ev.outcome; });
+    const same = (await attempt(text, outcome.answer || "-")).agrees, sure = outcome.label === "guvenilir";
+    $("att-model").innerHTML = `<p>LLMath'in cevabı: <b>${answer(outcome.answer)}</b> <span class="tag ${sure ? "good" : "bad"}">${sure ? "Güvenilir" : "Şüpheli"}</span></p><p>${same ? "Senin cevabınla aynı." : !sure ? "Seninkinden farklı, ama LLMath de bu cevaptan emin değil." : r.first ? "Seninkinden farklı. İşaretli satırdan devam et." : "Seninkinden farklı. Yazdığın hesaplar tutuyor; soruyu denkleme ya da işleme çevirdiğin yere bak."}</p>`;
+  } catch (err) { const box = $("att-model") || $("att-out"); box.innerHTML = `<p class="small">${err.name === "AbortError" ? "LLMath'in çözümü durduruldu." : esc(err.message)}</p>`; } finally { running = null; $("att-go").textContent = "Denetle"; }
+});
+
 /* --- Etiketleme: hakemi sınamak için insan etiketleri ------------------- */
 const lab = { run: null, item: null, step: null, skip: [], target: 40 };
 async function nextLabel() {
