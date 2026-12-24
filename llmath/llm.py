@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from . import engine
 from .config import OLLAMA_URL, ModelSpec
 
 
@@ -35,6 +36,9 @@ def chat(spec: ModelSpec, messages: list[dict[str, str]], temperature: float | N
         return _ollama_chat(spec, messages, temperature)
     if spec.provider == "litellm":
         return _litellm_chat(spec, messages, temperature)
+    if spec.provider == "engine":
+        *_, (_, response) = _engine_chat(spec, messages, temperature)
+        return response
     raise ValueError(f"bilinmeyen sağlayıcı: {spec.provider}")
 
 
@@ -64,6 +68,9 @@ def stream_chat(spec: ModelSpec, messages: list[dict[str, str]]) -> Iterator[tup
     Closing the generator closes the connection, and Ollama stops generating. Cloud models are called
     without streaming and arrive as one piece.
     """
+    if spec.provider == "engine":
+        yield from _engine_chat(spec, messages, spec.temperature)
+        return
     if spec.provider != "ollama":
         response = chat(spec, messages)
         yield "text", response.text
@@ -95,6 +102,25 @@ def stream_chat(spec: ModelSpec, messages: list[dict[str, str]]) -> Iterator[tup
         text="".join(text), reasoning="".join(thinking) or None, input_tokens=last.get("prompt_eval_count"),
         output_tokens=last.get("eval_count"), latency_ms=int((time.perf_counter() - start) * 1000),
         cost_usd=0.0, finish_reason=last.get("done_reason"))
+
+
+def _engine_chat(spec: ModelSpec, messages: list[dict[str, str]],
+                 temperature: float) -> Iterator[tuple[str, str | LLMResponse]]:
+    """LLMath's own model on the built-in engine; same events as stream_chat."""
+    parts: dict[str, list[str]] = {"text": [], "thinking": []}
+    end: dict = {}
+    start = time.perf_counter()
+    try:
+        for kind, piece in engine.stream(spec, messages, temperature):
+            if kind == "end":
+                end = piece
+            else:
+                parts[kind].append(piece)
+                yield kind, piece
+    except (httpx.HTTPError, engine.EngineError) as exc:
+        raise LLMError(f"Gömülü model yanıt vermedi: {exc}") from exc
+    yield "done", LLMResponse(text="".join(parts["text"]), reasoning="".join(parts["thinking"]) or None,
+                              latency_ms=int((time.perf_counter() - start) * 1000), cost_usd=0.0, **end)
 
 
 def _ollama_chat(spec: ModelSpec, messages: list[dict[str, str]], temperature: float) -> LLMResponse:

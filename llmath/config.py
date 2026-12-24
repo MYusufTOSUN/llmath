@@ -22,7 +22,7 @@ MAIN_FILE = DATA_DIR / "main_v1.jsonl"
 @dataclass(frozen=True)
 class ModelSpec:
     key: str                    # short id stored in the database and shown in the UI
-    provider: str               # "ollama" (local) or "litellm" (cloud APIs)
+    provider: str               # "ollama" (local), "engine" (built in, llmath.engine) or "litellm" (cloud APIs)
     model: str                  # model name as the provider expects it
     label: str                  # display name
     family: str                 # model developer; an LLM judge must come from another family
@@ -56,6 +56,9 @@ MODELS: dict[str, ModelSpec] = {
         # Qwen3 8B fine-tuned in this project on verified Turkish solutions (training/)
         ModelSpec("llmath-8b", "ollama", "llmath-8b", "LLMath 8B (kendi eğittiğimiz)", "LLMath", think=False,
                   base="Alibaba"),
+        # The small model shipped with the project; runs without Ollama (llmath.engine, llmath.get_model)
+        ModelSpec("llmath", "engine", "llmath.gguf", "LLMath (kendi eğittiğimiz, gömülü)", "LLMath", think=False,
+                  base="Alibaba"),
         # Small versions for computers without a graphics card; the untrained ones are the "before" measurement,
         # quantized here from the same weights (Ollama's own qwen3 tags may point to later releases)
         ModelSpec("qwen3-4b", "ollama", "qwen3-4b-q4", "Qwen3 4B (yerel)", "Alibaba", think=False),
@@ -63,6 +66,9 @@ MODELS: dict[str, ModelSpec] = {
                   base="Alibaba"),
         ModelSpec("qwen3-1.7b", "ollama", "qwen3-1.7b-q4", "Qwen3 1.7B (yerel)", "Alibaba", think=False),
         ModelSpec("llmath-1.7b", "ollama", "llmath-1.7b", "LLMath 1.7B (kendi eğittiğimiz)", "LLMath", think=False,
+                  base="Alibaba"),
+        ModelSpec("qwen3-0.6b", "ollama", "qwen3-0.6b-q4", "Qwen3 0.6B (yerel)", "Alibaba", think=False),
+        ModelSpec("llmath-0.6b", "ollama", "llmath-0.6b", "LLMath 0.6B (kendi eğittiğimiz)", "LLMath", think=False,
                   base="Alibaba"),
         ModelSpec("llama3.1-8b", "ollama", "llama3.1:8b", "Llama 3.1 8B (yerel)", "Meta"),
         # Ollama's deepseek-r1:8b is DeepSeek-R1 distilled onto Qwen3-8B (ollama show: architecture qwen3)

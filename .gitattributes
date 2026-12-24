@@ -1,2 +1,4 @@
 # cmd.exe misreads labels (goto) in batch files with LF line endings
 *.bat text eol=crlf
+# a CRLF line ending breaks shell scripts on macOS and Linux
+*.sh text eol=lf

@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .config import MODELS, ModelSpec, has_api_key
 from .db import Annotation, Question, Response, Run, Verification
+from .engine import engine_status
 from .llm import ollama_models
 from .prompts import PROMPT_VERSION
 from .solver import SolveResult, solve
@@ -26,6 +27,8 @@ def model_status(spec: ModelSpec, local_models: set[str] | None = None) -> tuple
         if spec.model not in local and f"{spec.model}:latest" not in local:
             return False, f"model indirilmemiş: ollama pull {spec.model}"
         return True, ""
+    if spec.provider == "engine":
+        return engine_status(spec)
     if not has_api_key(spec):
         return False, f"{spec.env_key} tanımlı değil (.env)"
     return True, ""

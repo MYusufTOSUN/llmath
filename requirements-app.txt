@@ -1,0 +1,10 @@
+# Yalnız uygulama: web sayfaları, çözüm akışı, doğrulayıcı ve gömülü model. Sürümler requirements.lock.txt'den.
+-c requirements.lock.txt
+fastapi
+uvicorn
+sqlalchemy
+alembic
+python-dotenv
+httpx
+sympy
+math-verify[antlr4_13_2]

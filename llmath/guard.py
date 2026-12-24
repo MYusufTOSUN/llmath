@@ -79,6 +79,7 @@ def split_numbers(question: str, code: str | None) -> list[str]:
         return found
     code = re.sub(r"#.*", "", code)
     for whole, part in dict.fromkeys(re.findall(r"(?<![\d.,(])(\d+),(\d+)(?![\d,])", _FORMULA.sub(" ", question))):
-        if re.search(rf"\(\s*{whole}\s*,\s*{part}\s*\)", code):
+        digits = part.rstrip("0") + "0*" if part.strip("0") else part      # 12,50 also becomes Rational(12, 5)
+        if re.search(rf"\(\s*{whole}\s*,\s*{digits}\s*\)", code):
             found.append(f"{whole},{part} → {whole} ve {part}")
     return found

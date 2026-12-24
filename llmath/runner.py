@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
             for strategy in args.strategies:
                 todo = [q for q in questions if (q.id, model_key, strategy, version) not in done]
                 for i, question in enumerate(todo, start=1):
-                    if spec.provider != "ollama" and i > 1:
+                    if spec.provider == "litellm" and i > 1:
                         time.sleep(args.pause)
                     started = time.perf_counter()
                     result, verdict = solve_and_verify(question.text, question.gold, spec, strategy,

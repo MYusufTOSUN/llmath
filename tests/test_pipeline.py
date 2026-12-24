@@ -34,6 +34,8 @@ def test_split_numbers_are_found_in_the_program():
     assert split_numbers("8,4 litre", "Rational(8, 4)") == ["8,4 → 8 ve 4"]
     assert split_numbers("8,4 litre", "Rational('8.4')") == []
     assert split_numbers("8,4 litre", None) == []
+    assert split_numbers("12,50 TL", "Rational(12, 5)") == ["12,50 → 12 ve 50"]
+    assert split_numbers("12,05 TL", "Rational(12, 5)") == []
     assert split_numbers("8,4 litre", "x = 84 / 10  # 8,4 litre") == []            # a comment
 
 

@@ -301,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
         last = [float("-inf")]
 
         def ask(messages: list[dict]) -> LLMResponse:
-            if judge.provider != "ollama":
+            if judge.provider == "litellm":
                 time.sleep(max(0.0, last[0] + args.pause - time.monotonic()))
             try:
                 return chat(judge, messages, temperature=0.0)   # labels stay deterministic for every judge

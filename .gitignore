@@ -13,6 +13,9 @@ __pycache__/
 *.db-journal
 outputs/
 
+# Gömülü model ve çalıştırıcı (python -m llmath.get_model indirir)
+runtime/
+
 # Editör / işletim sistemi
 .vscode/
 .idea/

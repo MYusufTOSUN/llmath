@@ -117,7 +117,7 @@ def paced(spec: ModelSpec, pause: float) -> Chat:
     last = [float("-inf")]
 
     def call(messages: list[dict[str, str]]) -> LLMResponse:
-        if spec.provider != "ollama":
+        if spec.provider == "litellm":
             time.sleep(max(0.0, last[0] + pause - time.monotonic()))
         try:
             return chat(spec, messages)
