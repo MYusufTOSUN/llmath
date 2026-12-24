@@ -1,8 +1,9 @@
 """Fresh Turkish questions (subset P3) generated from templates.
 
 Each template draws its numbers from a seeded RNG and computes the answer with
-SymPy, so the answer key is correct by construction and the questions cannot
-appear in any model's training data.
+SymPy, so the answer key follows from the numbers in the text. New numbers lower
+the chance that a question was copied into training data, but a model may still
+have seen the same kind of problem.
 """
 
 from __future__ import annotations
