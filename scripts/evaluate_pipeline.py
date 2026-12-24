@@ -26,6 +26,7 @@ from llmath.cascade import mcnemar_exact, wilson  # noqa: E402
 from llmath.config import DATA_DIR, MODELS  # noqa: E402
 from llmath.dataset import import_questions  # noqa: E402
 from llmath.db import Question, Response, Run, SessionLocal, Verification, init_db  # noqa: E402
+from llmath.guard import split_numbers  # noqa: E402
 from llmath.llm import LLMError, sampling  # noqa: E402
 from llmath.pipeline import TRUSTED, solve_question  # noqa: E402
 from llmath.prompts import PROMPT_VERSION  # noqa: E402
@@ -88,7 +89,7 @@ def report(session, run: Run) -> str:
             lines.append(f"| {model} | {name} | {cell(cot)} | {cell(pot)} | {cell(final)} "
                          f"| {cell([f for f, t in zip(final, label) if t])} | {cell([f for f, t in zip(final, label) if not t])} "
                          f"| {better} / {worse} (p = {p:.4f}) | {seconds:.1f} sn |")
-        split = Counter(bool(json.loads(v[SYSTEM][0].raw_output)["split"]) for v in mine)
+        split = Counter(bool(split_numbers(v["q"].text, v["pot"][0].code)) for v in mine if v["q"].lang == "tr")
         lines += ["", f"{model}: virgülden bölünen program {split[True]}/{len(mine)}.", ""]
     return "\n".join(lines) + "\n"
 

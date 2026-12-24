@@ -70,11 +70,15 @@ def protect_numbers(text: str, lang: str = "tr") -> tuple[str, list[Change]]:
 
 
 def split_numbers(question: str, code: str | None) -> list[str]:
-    """Turkish decimals of the question that the program split at the comma: ["8,4 → 8 ve 4"]."""
+    """Turkish decimals of the question that the program split at the comma: ["8,4 → 8 ve 4"].
+
+    Only a pair in parentheses counts, as in Rational(8, 4); a comment may quote the question's number.
+    """
     found = []
     if not code:
         return found
+    code = re.sub(r"#.*", "", code)
     for whole, part in dict.fromkeys(re.findall(r"(?<![\d.,(])(\d+),(\d+)(?![\d,])", _FORMULA.sub(" ", question))):
-        if re.search(rf"(?<![\d.]){whole}\s*,\s*{part}(?![\d.])", code):
+        if re.search(rf"\(\s*{whole}\s*,\s*{part}\s*\)", code):
             found.append(f"{whole},{part} → {whole} ve {part}")
     return found

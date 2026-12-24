@@ -1,0 +1,124 @@
+"""Endpoints of the LLMath web app (web/): live solving, the decimal-comma trap, practice questions.
+
+Live answers are streamed as NDJSON, one event per line (see llmath.pipeline.solve_events). Solving uses
+one model on one GPU, so requests take turns; a waiting request is told so.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import threading
+import zlib
+from collections.abc import Iterator
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+from llmath.config import MODELS, ModelSpec
+from llmath.llm import LLMError
+from llmath.pipeline import program_events, solve_events
+from llmath.service import available_models, model_status
+from llmath.templates import TEMPLATES, gold_and_type
+from llmath.verify import verify
+
+router = APIRouter(prefix="/app", tags=["uygulama"])
+_turn = threading.Lock()
+# Models offered for solving, best first. Thinking variants are used by the pipeline itself.
+SOLVERS = ("qwen3-8b", "llama3.1-8b")
+MAX_QUESTION = 4000
+
+
+class SolveBody(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_QUESTION)
+    model: str | None = None
+    lang: str = Field(default="tr", pattern="^(tr|en)$")
+    guard: bool = True
+    deep: bool = True
+
+
+class PracticeAnswer(BaseModel):
+    id: str = Field(max_length=80)
+    answer: str = Field(min_length=1, max_length=200)
+
+
+def pick(key: str | None) -> ModelSpec:
+    """The requested model, or the first solver that is ready."""
+    keys = [key] if key else list(SOLVERS)
+    reason = "model bulunamadı"
+    for name in keys:
+        spec = MODELS.get(name)
+        if spec is None:
+            raise HTTPException(404, f"bilinmeyen model: {name}")
+        ok, reason = model_status(spec)
+        if ok:
+            return spec
+    raise HTTPException(409, f"Canlı çözüm için yerel model hazır değil: {reason}")
+
+
+def _lines(events: Iterator[dict]) -> Iterator[str]:
+    def line(event: dict) -> str:
+        return json.dumps(event, ensure_ascii=False) + "\n"
+    if not _turn.acquire(blocking=False):
+        yield line({"type": "queue"})
+        _turn.acquire()
+    try:
+        yield from map(line, events)
+    except LLMError as exc:
+        yield line({"type": "error", "message": str(exc)})
+    finally:
+        events.close()           # a closed page also stops the model
+        _turn.release()
+
+
+def _stream(events: Iterator[dict]) -> StreamingResponse:
+    return StreamingResponse(_lines(events), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.get("/status")
+def status() -> dict:
+    ready = {m["key"]: m for m in available_models()}
+    models = [ready[key] for key in SOLVERS if key in ready]
+    return {"live": any(m["available"] for m in models), "models": models,
+            "topics": sorted({t.topic for t in TEMPLATES.values()})}
+
+
+@router.post("/solve")
+def solve(body: SolveBody) -> StreamingResponse:
+    return _stream(solve_events(body.text.strip(), pick(body.model), body.lang, body.guard, body.deep))
+
+
+@router.post("/program")
+def program(body: SolveBody) -> StreamingResponse:
+    """The program method alone: the same question with the guard on or off."""
+    return _stream(program_events(body.text.strip(), pick(body.model), body.lang, body.guard))
+
+
+def practice_item(item_id: str) -> tuple[str, str, str, str]:
+    """(text, gold, answer type, topic) of a practice question; its id is "<template>.<seed>"."""
+    name, _, seed = item_id.partition(".")
+    if name not in TEMPLATES or not seed.isdigit():
+        raise HTTPException(404, "soru bulunamadı")
+    template = TEMPLATES[name]
+    text, answer = template.make(random.Random(int(seed) + zlib.crc32(name.encode())))
+    return (text, *gold_and_type(answer), template.topic)
+
+
+@router.get("/practice")
+def practice(topic: str | None = None) -> dict:
+    """A new question with a computed answer key; the key itself is not sent."""
+    names = [name for name, t in TEMPLATES.items() if topic in (None, "", t.topic)]
+    if not names:
+        raise HTTPException(404, "bu konuda soru yok")
+    item_id = f"{random.choice(names)}.{random.randrange(10**8)}"
+    text, _, _, subject = practice_item(item_id)
+    return {"id": item_id, "text": text, "topic": subject}
+
+
+@router.post("/practice")
+def practice_check(body: PracticeAnswer) -> dict:
+    text, gold, answer_type, _ = practice_item(body.id)
+    verdict = verify(gold, body.answer, answer_type, lang="tr", question=text)
+    return {"status": verdict.status, "gold": gold, "layer": verdict.layer}

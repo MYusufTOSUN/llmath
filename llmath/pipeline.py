@@ -178,3 +178,14 @@ def solve_question(question: str, spec: ModelSpec, **options) -> dict:
         if event["type"] == "result":
             result = event["outcome"]
     return result
+
+
+def program_events(question: str, spec: ModelSpec, lang: str = "tr", guard: bool = True,
+                   stream: Stream = stream_chat) -> Iterator[dict]:
+    """The program method alone, with or without the number guard, for showing the decimal-comma trap."""
+    protected, changes = protect_numbers(question, lang) if guard else (question, [])
+    yield {"type": "stage", "stage": "guard", "state": "done", "on": guard, "question": protected,
+           "changes": [dataclasses.asdict(c) for c in changes]}
+    method = yield from _program(protected, spec, lang, stream, max_rounds=0)
+    yield {"type": "result", "outcome": {**dataclasses.asdict(method),
+                                         "split": split_numbers(question, method.code) if lang == "tr" else []}}

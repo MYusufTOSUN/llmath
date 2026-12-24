@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="google" content="notranslate">
+<title>LLMath</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%232447c9'/%3E%3Cpath d='M7 17l6 7L25 8' fill='none' stroke='white' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="cover">
+  <nav aria-label="Sayfalar">
+    <a class="brand" href="#coz">LLMath</a>
+    <div class="tabs">
+      <a href="#coz">Çöz</a>
+      <a href="#tuzak">Virgül tuzağı</a>
+      <a href="#sonuclar">Sonuçlar</a>
+      <a href="#karsilastir">Karşılaştır</a>
+      <a href="#alistir">Alıştır</a>
+    </div>
+  </nav>
+  <section class="page" data-head="coz">
+    <form id="ask" class="label">
+      <label for="question">Sorunu yaz</label>
+      <textarea id="question" rows="4" maxlength="4000" placeholder="Örneğin: 2,5 kg elma 86,25 TL tutuyor. 4 kg elma kaç TL eder?"></textarea>
+      <div class="row">
+        <label class="switch"><input type="checkbox" id="guard" checked><span></span>Sayı koruması</label>
+        <select id="model" aria-label="Model"></select>
+        <button class="go" id="solve">Çöz</button>
+      </div>
+    </form>
+    <div class="pitch">
+      <h1>Çözümü gör, ne kadar güveneceğini bil.</h1>
+      <p>LLMath soruyu iki ayrı yöntemle çözer, hesapları yeniden yapar ve sonuca güven etiketi koyar. Hepsi bu bilgisayarda çalışır.</p>
+      <div id="examples" class="chips" aria-label="Örnek sorular"></div>
+    </div>
+  </section>
+  <section class="page plain" data-head="tuzak" hidden>
+    <h1>Yapay zekâ “8,4”ü nasıl 2 yapıyor?</h1>
+    <p>Türkçede ondalık ayırıcı virgüldür. Model program yazarken virgülü kopyalarsa Python bunu iki ayrı sayı sayar. Program hata vermez, cevap sessizce yanlış çıkar.</p>
+  </section>
+  <section class="page plain" data-head="sonuclar" hidden>
+    <h1 id="results-title">Neyi ölçtük?</h1>
+    <p id="results-lead"></p>
+  </section>
+  <section class="page plain" data-head="karsilastir" hidden>
+    <h1>Aynı soru, altı model, iki dil</h1>
+    <p>Bir soru seç, hangi modelin nerede yanıldığını gör. Hücreye tıklayınca modelin çözümü açılır.</p>
+  </section>
+  <section class="page plain" data-head="alistir" hidden>
+    <h1>Bir soru da sen çöz</h1>
+    <p>Sorular her seferinde yeni sayılarla üretilir, cevapları SymPy hesaplar. Cevabını istediğin gibi yazabilirsin: 2,5 ya da 5/2.</p>
+  </section>
+</header>
+
+<main>
+  <section class="page" data-page="coz">
+    <p id="notice" class="notice" hidden></p>
+    <div id="work" class="sheet" hidden>
+      <ol id="track" class="track"></ol>
+      <div id="verdict" class="verdict" aria-live="polite" hidden></div>
+      <div class="cols">
+        <article><h2>Adım adım çözüm</h2><div id="cot" class="solution"></div></article>
+        <article><h2>Program</h2><div id="pot" class="program"></div></article>
+        <article id="deep-box" hidden><h2>Derin düşünme</h2><div id="deep" class="solution"></div></article>
+      </div>
+    </div>
+    <div id="empty" class="sheet intro" style="margin-top:34px">
+      <ol class="how">
+        <li><b>Sayılar korunur.</b> Türkçe yazılmış 8,4 ve 12.450, programın yanlış okuyamayacağı biçime çevrilir.</li>
+        <li><b>İki yöntem çalışır.</b> Model soruyu önce adım adım, sonra bir program yazarak çözer.</li>
+        <li><b>Hesaplar denetlenir.</b> Çözümdeki işlemler modelsiz olarak yeniden yapılır.</li>
+        <li><b>Karar verilir.</b> Sonuçlar uyuşursa cevap güvenilirdir. Uyuşmazsa model derin düşünür; yine uyuşmazsa cevap şüpheli sayılır.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="page" data-page="tuzak" hidden>
+    <div class="sheet">
+      <div class="trap-head"><div><label for="trap-q">Soru</label><select id="trap-q"></select></div><button class="go" id="trap-run">Canlı çalıştır</button></div>
+      <p id="trap-text" class="big"></p>
+      <div class="cols two">
+        <article><h2>Koruma kapalı</h2><div id="trap-off" class="program"></div></article>
+        <article><h2>Koruma açık</h2><div id="trap-on" class="program"></div></article>
+      </div>
+      <div id="trap-numbers"></div>
+    </div>
+  </section>
+
+  <section class="page" data-page="sonuclar" hidden><div id="results" class="sheet results"></div></section>
+
+  <section class="page" data-page="karsilastir" hidden>
+    <div class="sheet">
+      <div class="trap-head"><div><label for="cmp-set">Soru türü</label><select id="cmp-set"></select></div><div><label for="cmp-q">Soru</label><select id="cmp-q"></select></div></div>
+      <div id="cmp"></div>
+    </div>
+  </section>
+
+  <section class="page" data-page="alistir" hidden>
+    <div class="sheet practice">
+      <div class="trap-head"><div><label for="topic">Konu</label><select id="topic"></select></div><button class="ghost" id="new-q" type="button">Yeni soru</button></div>
+      <p id="practice-text" class="big"></p>
+      <form id="practice-form" class="row"><label for="practice-a" class="sr">Cevabın</label><input id="practice-a" autocomplete="off" placeholder="Cevabın"><button class="go">Kontrol et</button></form>
+      <div id="practice-out" aria-live="polite"></div>
+      <button class="ghost" id="practice-solve" type="button">Bu soruyu LLMath çözsün</button>
+      <p id="score" class="small"></p>
+    </div>
+  </section>
+</main>
+<footer>LLMath · Selçuk Üniversitesi Bilgisayar Mühendisliği · Yapay zekâ yanılabilir, etiket doğruluğun garantisi değildir.</footer>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

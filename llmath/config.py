@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
 
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(ROOT / 'llmath.db').as_posix()}")
-OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434")
 API_URL = os.getenv("LLMATH_API_URL", "http://127.0.0.1:8000")
 DATA_DIR = ROOT / "data"
 PILOT_FILE = DATA_DIR / "pilot.jsonl"

@@ -97,6 +97,8 @@ def run_code(code: str, timeout: float = 15.0) -> ExecResult:
 
 
 _FRAME = re.compile(r'File "([^"]+)"')
+# "cannot import name 'comb' from 'sympy' (C:\\Users\\...\\sympy\\__init__.py)"
+_BARE_PATH = re.compile(r"(?:[A-Za-z]:[\\/]|/(?:home|Users)/)[^\"'()<>|\n]+")
 
 
 def _short_path(path: str) -> str:
@@ -112,7 +114,8 @@ def tidy_traceback(text: str) -> str:
 
     Error messages are shown to models (refinement, LLM judge), so they must not leak the machine's paths.
     """
-    return _FRAME.sub(lambda m: f'File "{_short_path(m.group(1))}"', text)
+    text = _FRAME.sub(lambda m: f'File "{_short_path(m.group(1))}"', text)
+    return _BARE_PATH.sub(lambda m: _short_path(m.group(0)), text)
 
 
 def child_env(tmp: str) -> dict[str, str]:

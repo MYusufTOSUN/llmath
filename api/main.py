@@ -9,18 +9,21 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from llmath import __version__
 from llmath.cascade import run_cascade
-from llmath.config import MODELS, PILOT_FILE
+from llmath.config import MODELS, PILOT_FILE, ROOT
 from llmath.dataset import import_questions
 from llmath.db import Question, Response, Run, SessionLocal, Verification, init_db
 from llmath.service import (available_models, get_or_create_run, model_status, next_to_annotate, record,
                             save_annotation, solve_and_verify, summarize)
 from llmath.taxonomy import (ERROR_TYPES, MEASUREMENT_CODES, NEWMAN_STAGES, RUN_STATUSES, STAGE_NOTE, SUBTYPES,
                              UNDETERMINED)
+
+from .webapp import router as webapp_router
 
 INTERACTIVE_RUN = "etkileşimli"
 
@@ -208,3 +211,8 @@ def run_responses(run_id: int, status: str | None = None) -> list[dict]:
             "ambiguous_format": ver.ambiguous_format, "solution": resp.raw_output, "code": resp.code,
             "exec_error": resp.exec_error, "latency_ms": resp.latency_ms,
         } for resp, ver, q in session.execute(query)]
+
+
+app.include_router(webapp_router)
+# The web app itself; mounted last so that it does not hide the API routes above
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

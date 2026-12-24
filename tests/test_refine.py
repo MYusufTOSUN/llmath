@@ -5,6 +5,7 @@ from llmath import refine
 from llmath.db import Question, Response, Run, SessionLocal, Verification, init_db
 from llmath.llm import LLMError, LLMResponse
 from llmath.prompts import REFINE_VERSION
+from llmath.sandbox import tidy_traceback
 
 GOLD = "1234"   # appears nowhere else, so a prompt that leaks the answer key is easy to catch
 
@@ -155,3 +156,9 @@ def test_api_error_stores_nothing_for_the_question(base_run, monkeypatch):
     with SessionLocal() as session:
         run = session.scalars(select(Run).where(Run.name == "test-refine-2")).one()
         assert [(r.question_id, r.strategy) for r in run.responses] == [("r-db-1", "refine")]
+
+
+def test_import_errors_do_not_name_the_user():
+    text = tidy_traceback("ImportError: cannot import name 'comb' from 'sympy' "
+                          "(C:\\Users\\Ad Soyad\\p\\.venv\\Lib\\site-packages\\sympy\\__init__.py)")
+    assert text == "ImportError: cannot import name 'comb' from 'sympy' (sympy/__init__.py)"
