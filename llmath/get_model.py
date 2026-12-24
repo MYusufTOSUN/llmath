@@ -40,28 +40,61 @@ RUNTIMES = {           # (system, processor) -> official build and its SHA-256
                            "d8d87879ea308f4f3e6bfcd2ed2b913e39da20d1da890958607be6aa51494580"),
 }
 RUNTIME_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}/"
-MODEL_CARD = Path(__file__).with_name("model.json")      # {"url", "sha256", "bytes", ...} of the published model
+MODEL_CARD = Path(__file__).with_name("model.json")      # {"parts": [{"url", "bytes"}], "sha256"} of the published model
 TEST = [{"role": "user", "content": "Bir kalem 12 lira. 7 kalem kaç liradır? Yalnız sonucu yaz."}]
 
 
-def fetch(url: str, target: Path, sha256: str) -> None:
+def fetch(parts: list[dict], target: Path, sha256: str, tries: int = 6) -> None:
+    """Download a file, given as one or more {"url", "bytes"} parts, and check the whole against its SHA-256.
+
+    GitHub accepts at most 2 GB per file, so a larger model comes in parts that are written one after another.
+    A dropped connection, or running the command again, goes on from where the download stopped.
+    """
     if target.exists() and digest(target) == sha256:
         return
-    part = target.with_name(target.name + ".indiriliyor")
-    with httpx.stream("GET", url, follow_redirects=True, timeout=60) as reply:
+    partial, start = target.with_name(target.name + ".indiriliyor"), 0
+    whole = sum(part.get("bytes", 0) for part in parts)
+    for part in parts:
+        for attempt in range(1, tries + 1):
+            try:
+                _append(part, partial, start, whole)
+                break
+            except httpx.TransportError as exc:
+                if attempt == tries:
+                    raise SystemExit(f"{target.name} indirilemedi ({exc}). Komutu yeniden çalıştırınca kaldığı yerden sürer.")
+                print(f"  Bağlantı koptu, sürdürülüyor ({attempt}/{tries - 1})", flush=True)
+                time.sleep(min(2 ** attempt, 20))
+        start += part.get("bytes", 0)
+    if digest(partial) != sha256:
+        partial.unlink()
+        raise SystemExit(f"{target.name} bozuk indi; komutu yeniden çalıştırın.")
+    partial.replace(target)
+
+
+def _append(part: dict, partial: Path, start: int, whole: int) -> None:
+    """Write the missing rest of one part, which begins at byte `start` of the file."""
+    have = partial.stat().st_size if partial.exists() else 0
+    size = part.get("bytes")
+    if size and have >= start + size:
+        return
+    headers = {"Range": f"bytes={have - start}-"} if have > start else {}
+    with httpx.stream("GET", part["url"], headers=headers, follow_redirects=True, timeout=60) as reply:
+        if reply.status_code == 416:                     # nothing is left of a part whose size is not known
+            return
         reply.raise_for_status()
-        total, done, shown = int(reply.headers.get("content-length", 0)), 0, -1
-        with part.open("wb") as file:
-            for block in reply.iter_bytes(1 << 20):
+        resumed = reply.status_code == 206
+        with partial.open("r+b" if partial.exists() else "wb") as file:
+            file.seek(have if resumed else start)
+            file.truncate()
+            done = file.tell()
+            total = whole or done + int(reply.headers.get("content-length", 0))
+            shown = done * 10 // total if total and done else -1
+            for block in reply.iter_bytes():
                 file.write(block)
                 done += len(block)
                 if total and done * 10 // total > shown:
                     shown = done * 10 // total
-                    print(f"  {target.name}: %{shown * 10} ({done / 1e6:.0f} MB)", flush=True)
-    if digest(part) != sha256:
-        part.unlink()
-        raise SystemExit(f"{target.name} bozuk indi; komutu yeniden çalıştırın.")
-    part.replace(target)
+                    print(f"  {partial.stem}: %{shown * 10} ({done / 1e6:.0f} MB)", flush=True)
 
 
 def digest(path: Path) -> str:
@@ -78,7 +111,7 @@ def get_runtime() -> None:
                          "(README) ya da uygulamayı kayıtlı çözümlerle açın.")
     name, sha256 = RUNTIMES[machine]
     archive = engine.RUNTIME / name
-    fetch(RUNTIME_URL + name, archive, sha256)
+    fetch([{"url": RUNTIME_URL + name}], archive, sha256)
     target = engine.RUNTIME / "llama"
     if name.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
@@ -122,7 +155,7 @@ def main() -> None:
             shutil.copy2(args.gguf, target)
         else:
             card = json.loads(MODEL_CARD.read_text(encoding="utf-8"))
-            fetch(card["url"], target, card["sha256"])
+            fetch(card["parts"], target, card["sha256"])
         print("[2/2] Deneme", flush=True)
     settings = engine.RUNTIME / "ayar.json"
     settings.unlink(missing_ok=True)

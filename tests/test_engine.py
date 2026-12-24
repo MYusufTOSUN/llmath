@@ -1,4 +1,7 @@
+import hashlib
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
@@ -54,16 +57,52 @@ def test_engine_reply_becomes_a_normal_response(monkeypatch):
     assert (reply.text, reply.output_tokens, reply.finish_reason, reply.reasoning) == ("Cevap 4", 2, "length", None)
 
 
-def test_a_damaged_download_is_refused(monkeypatch, tmp_path):
-    class Reply:
-        headers = {}
-        def __enter__(self): return self
-        def __exit__(self, *_): return False
-        def raise_for_status(self): pass
-        def iter_bytes(self, _): yield b"bozuk"
-    monkeypatch.setattr(get_model.httpx, "stream", lambda *a, **k: Reply())
+@pytest.fixture
+def files(monkeypatch):
+    """A small file server with two parts; it drops the connection once in the middle of each part."""
+    content, dropped, asked = {"/1": b"a" * 3000, "/2": b"b" * 2000}, set(), []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            data, offset = content[self.path], int((self.headers["Range"] or "bytes=0-")[6:-1])
+            asked.append((self.path, offset))
+            self.send_response(206 if offset else 200)
+            self.send_header("Content-Length", str(len(data) - offset))
+            self.end_headers()
+            half = len(data) if self.path in dropped else 1000
+            dropped.add(self.path)
+            self.wfile.write(data[offset:half] if half < len(data) else data[offset:])
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(get_model.time, "sleep", lambda seconds: None)
+    base = f"http://127.0.0.1:{server.server_port}"
+    yield [{"url": base + path, "bytes": len(data)} for path, data in content.items()], b"".join(content.values()), asked
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_model_in_parts_is_joined_and_a_dropped_download_goes_on(files, tmp_path):
+    parts, whole, asked = files
+    get_model.fetch(parts, tmp_path / "m.gguf", hashlib.sha256(whole).hexdigest())
+    assert (tmp_path / "m.gguf").read_bytes() == whole and [p.name for p in tmp_path.iterdir()] == ["m.gguf"]
+    assert asked == [("/1", 0), ("/1", 1000), ("/2", 0), ("/2", 1000)]
+
+
+def test_a_stopped_download_goes_on_in_the_next_run(files, tmp_path):
+    parts, whole, asked = files
     with pytest.raises(SystemExit):
-        get_model.fetch("http://x", tmp_path / "m.gguf", "0" * 64)
+        get_model.fetch(parts, tmp_path / "m.gguf", hashlib.sha256(whole).hexdigest(), tries=1)
+    get_model.fetch(parts, tmp_path / "m.gguf", hashlib.sha256(whole).hexdigest(), tries=2)
+    assert (tmp_path / "m.gguf").read_bytes() == whole and asked[1] == ("/1", 1000)
+
+
+def test_a_damaged_download_is_refused(files, tmp_path):
+    with pytest.raises(SystemExit):
+        get_model.fetch(files[0], tmp_path / "m.gguf", "0" * 64)
     assert list(tmp_path.iterdir()) == []
 
 
@@ -71,3 +110,12 @@ def test_training_replies_use_exact_decimals():
     from training.train import exact_decimals
     assert exact_decimals("x = Rational(0.85) * Rational( 12.5 )") == "x = Rational('0.85') * Rational('12.5')"
     assert exact_decimals("Rational('0.85') + Rational(17, 2)") == "Rational('0.85') + Rational(17, 2)"
+
+
+def test_published_parts_make_the_same_model_again(tmp_path):
+    from scripts.publish_model import split
+    source = tmp_path / "m.gguf"
+    source.write_bytes(bytes(range(250)) * 10)
+    paths, sha256 = split(source, tmp_path / "yayin", 1000)
+    assert [p.name for p in paths] == ["m.gguf.1", "m.gguf.2", "m.gguf.3"]
+    assert b"".join(p.read_bytes() for p in paths) == source.read_bytes() and sha256 == get_model.digest(source)
