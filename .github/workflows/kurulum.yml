@@ -1,0 +1,49 @@
+# Kurulum denemesi: temiz bir Mac'te ve Linux'ta kur.sh, testler, gömülü motor ve gerçek bir çözüm
+name: kurulum
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "web/data/**"]
+  workflow_dispatch:
+jobs:
+  dene:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-14, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Kurulum
+        run: sh kur.sh modelsiz
+      - name: Gömülü model
+        run: |
+          if [ -f llmath/model.json ]; then
+            .venv/bin/python -m llmath.get_model
+          else
+            curl -sSL -o /tmp/m.gguf https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q8_0.gguf
+            .venv/bin/python -m llmath.get_model --gguf /tmp/m.gguf || { tail -40 runtime/motor.log; exit 1; }
+          fi
+          echo "::notice title=hız ${{ matrix.os }}::$(uname -m) $(cat runtime/ayar.json)"
+      - name: Uygulama açılır ve soru çözer
+        run: |
+          sh baslat.sh > /tmp/uygulama.log 2>&1 &
+          for i in $(seq 60); do curl -s -f -o /dev/null http://127.0.0.1:8000/health && break; sleep 1; done
+          curl -s -f http://127.0.0.1:8000/ | grep -q LLMath
+          curl -s http://127.0.0.1:8000/app/status | cut -c1-600
+          curl -s -N --max-time 600 -X POST http://127.0.0.1:8000/app/solve -H 'Content-Type: application/json' \
+            -d '{"text":"Bir defter 12 TL. 4 defter alan biri 100 TL verirse kaç TL para üstü alır?","model":"llmath","deep":false}' > /tmp/cozum.txt
+          grep -v '"token"' /tmp/cozum.txt | cut -c1-600
+          SON=$(tail -1 /tmp/cozum.txt | .venv/bin/python -c "import json,sys; o=json.loads(sys.stdin.read())['outcome']; print(o['answer'], o['label'], o['seconds'], 'sn; program:', o['methods']['pot']['answer'], o['methods']['pot']['error'])")
+          echo "::notice title=çözüm ${{ matrix.os }}::$SON"
+      - name: Bütün testler
+        run: |
+          .venv/bin/python -m pip install -q -r requirements.lock.txt
+          .venv/bin/python -m pytest -q tests 2>&1 | tee /tmp/test.log
+          echo "::notice title=testler ${{ matrix.os }}::$(tail -1 /tmp/test.log)"
+        shell: bash
