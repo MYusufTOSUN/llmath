@@ -56,6 +56,7 @@ def store(session, run: Run, question: Question, model: str, outcome: dict) -> s
               for name, m in outcome["methods"].items()}
     source = outcome["votes"][0] if outcome["votes"] else "cot"
     summary = {k: outcome[k] for k in ("answer", "label", "reason", "votes", "changes", "split", "checks", "seconds")}
+    summary["repaired"] = outcome["methods"]["pot"]["repaired"]
     add(SYSTEM, outcome["answer"], json.dumps(summary, ensure_ascii=False), seconds=outcome["seconds"])
     return status.get(source, "unparsed")
 
@@ -89,7 +90,8 @@ def report(session, run: Run) -> str:
                          f"| {cell([f for f, t in zip(final, label) if t])} | {cell([f for f, t in zip(final, label) if not t])} "
                          f"| {better} / {worse} (p = {p:.4f}) | {seconds:.1f} sn |")
         split = Counter(bool(split_numbers(v["q"].text, v["pot"][0].code)) for v in mine if v["q"].lang == "tr")
-        lines += ["", f"{model}: virgülden bölünen program {split[True]}/{len(mine)}.", ""]
+        repaired = sum(bool(json.loads(v[SYSTEM][0].raw_output).get("repaired")) for v in mine)
+        lines += ["", f"{model}: virgülden bölünen program {split[True]}/{len(mine)}, onarılan {repaired}.", ""]
     return "\n".join(lines) + "\n"
 
 

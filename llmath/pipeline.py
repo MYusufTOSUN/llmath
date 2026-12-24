@@ -2,7 +2,8 @@
 
 1. guard     the question's Turkish numbers are rewritten for the program method (llmath.guard)
 2. cot       the model solves the question step by step
-3. pot       the model writes a program, which runs in the sandbox; a failing program goes back once or twice
+3. pot       the model writes a program; a decimal it still split at the comma is put back together, the program
+             runs in the sandbox, and a failing one goes back once or twice
 4. check     the arithmetic of the step-by-step solution is recomputed (llmath.stepcheck)
 5. deep      only when 2 and 3 disagree: the same model solves the question once more in thinking mode
 6. decision  "guvenilir" when two methods reached the same answer, otherwise "supheli"
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field
 from .cascade import answers_agree
 from .config import MODELS, REASONING, ModelSpec
 from .extract import extract_answer, extract_code
-from .guard import protect_numbers, split_numbers
+from .guard import protect_numbers, repair_split, split_numbers
 from .llm import LLMResponse, stream_chat
 from .prompts import build_messages, fix_feedback
 from .refine import pot_problem
@@ -42,6 +43,7 @@ class Method:
     stdout: str | None = None
     error: str | None = None
     rounds: int = 0                 # how often a failing program was sent back
+    repaired: list[str] = field(default_factory=list)   # decimals put back together in the program
     cut: bool = False               # the output hit the token limit
     seconds: float = 0.0
 
@@ -75,8 +77,11 @@ def _call(spec: ModelSpec, messages: list[dict[str, str]], stage: str, stream: S
         yield {"type": "token", "stage": stage, "kind": kind, "text": piece}
 
 
-def _program(question: str, spec: ModelSpec, lang: str, stream: Stream, max_rounds: int):
-    """The program method with execution feedback; the return value is its Method."""
+def _program(question: str, spec: ModelSpec, lang: str, stream: Stream, max_rounds: int, original: str | None = None):
+    """The program method with execution feedback; the return value is its Method.
+
+    With the original Turkish question, decimals the program split at the comma are repaired before it runs.
+    """
     messages = build_messages(question, "pot", lang)
     method = Method("pot", None)
     for attempt in range(max_rounds + 1):
@@ -87,6 +92,8 @@ def _program(question: str, spec: ModelSpec, lang: str, stream: Stream, max_roun
         if method.code is None:
             method.answer, how, method.stdout, method.error = None, "no_code", None, "Model program yazmadı."
         else:
+            if original:
+                method.code, method.repaired = repair_split(original, method.code)
             yield {"type": "run", "stage": "pot", "code": method.code}
             result = run_code(method.code)
             method.answer, how = program_answer(result)
@@ -121,11 +128,11 @@ def solve_events(question: str, spec: ModelSpec, lang: str = "tr", guard: bool =
            "cut": cot.cut}
 
     yield {"type": "stage", "stage": "pot", "state": "start"}
-    pot = yield from _program(protected, spec, lang, stream, max_rounds)
+    pot = yield from _program(protected, spec, lang, stream, max_rounds, question if guard and lang == "tr" else None)
     outcome.methods["pot"], outcome.split = pot, split_numbers(question, pot.code) if lang == "tr" else []
     yield {"type": "stage", "stage": "pot", "state": "done", "answer": pot.answer, "code": pot.code,
            "stdout": pot.stdout, "error": pot.error if pot.answer is None else None, "rounds": pot.rounds,
-           "split": outcome.split, "seconds": round(pot.seconds, 1), "cut": pot.cut}
+           "split": outcome.split, "repaired": pot.repaired, "seconds": round(pot.seconds, 1), "cut": pot.cut}
 
     agreed = answers_agree(cot.answer, pot.answer)
     final = cot
@@ -186,6 +193,6 @@ def program_events(question: str, spec: ModelSpec, lang: str = "tr", guard: bool
     protected, changes = protect_numbers(question, lang) if guard else (question, [])
     yield {"type": "stage", "stage": "guard", "state": "done", "on": guard, "question": protected,
            "changes": [dataclasses.asdict(c) for c in changes]}
-    method = yield from _program(protected, spec, lang, stream, max_rounds=0)
+    method = yield from _program(protected, spec, lang, stream, 0, question if guard and lang == "tr" else None)
     yield {"type": "result", "outcome": {**dataclasses.asdict(method),
                                          "split": split_numbers(question, method.code) if lang == "tr" else []}}

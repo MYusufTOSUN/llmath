@@ -65,3 +65,9 @@ def test_a_damaged_download_is_refused(monkeypatch, tmp_path):
     with pytest.raises(SystemExit):
         get_model.fetch("http://x", tmp_path / "m.gguf", "0" * 64)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_training_replies_use_exact_decimals():
+    from training.train import exact_decimals
+    assert exact_decimals("x = Rational(0.85) * Rational( 12.5 )") == "x = Rational('0.85') * Rational('12.5')"
+    assert exact_decimals("Rational('0.85') + Rational(17, 2)") == "Rational('0.85') + Rational(17, 2)"

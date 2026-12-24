@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,6 +22,11 @@ def prompt_text(messages: list[dict]) -> str:
     system, user = messages[0]["content"], messages[1]["content"]
     return (f"<|im_start|>system\n\n{system}<|im_end|>\n<|im_start|>user\n{user} /no_think<|im_end|>\n"
             f"<|im_start|>assistant\n<think>\n\n</think>\n\n")
+
+
+def exact_decimals(reply: str) -> str:
+    """Rational(0.85) → Rational('0.85'): the first goes through a binary float, a habit not worth teaching."""
+    return re.sub(r"Rational\(\s*(-?\d+\.\d+)\s*\)", r"Rational('\1')", reply)
 
 
 def main() -> None:
@@ -52,7 +58,7 @@ def main() -> None:
         for line in path.read_text(encoding="utf-8").splitlines():
             messages = json.loads(line)["messages"]
             head = tokenizer(prompt_text(messages), add_special_tokens=False)["input_ids"]
-            reply = tokenizer(messages[2]["content"] + "<|im_end|>", add_special_tokens=False)["input_ids"]
+            reply = tokenizer(exact_decimals(messages[2]["content"]) + "<|im_end|>", add_special_tokens=False)["input_ids"]
             if len(head) + len(reply) > args.max_length:
                 dropped += 1
                 continue

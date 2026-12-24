@@ -69,17 +69,34 @@ def protect_numbers(text: str, lang: str = "tr") -> tuple[str, list[Change]]:
     return "".join(out), changes
 
 
+def _splits(question: str, code: str):
+    """(whole, part, the ways the part is written) for each Turkish decimal of the question."""
+    for whole, part in dict.fromkeys(re.findall(r"(?<![\d.,(])(\d+),(\d+)(?![\d,])", _FORMULA.sub(" ", question))):
+        short = part.rstrip("0")                              # 12,50 also becomes Rational(12, 5)
+        yield whole, part, f"(?:{part}|{short})" if short else part
+
+
 def split_numbers(question: str, code: str | None) -> list[str]:
     """Turkish decimals of the question that the program split at the comma: ["8,4 → 8 ve 4"].
 
     Only a pair in parentheses counts, as in Rational(8, 4); a comment may quote the question's number.
     """
-    found = []
     if not code:
-        return found
+        return []
     code = re.sub(r"#.*", "", code)
-    for whole, part in dict.fromkeys(re.findall(r"(?<![\d.,(])(\d+),(\d+)(?![\d,])", _FORMULA.sub(" ", question))):
-        digits = part.rstrip("0") + "0*" if part.strip("0") else part      # 12,50 also becomes Rational(12, 5)
-        if re.search(rf"\(\s*{whole}\s*,\s*{digits}\s*\)", code):
-            found.append(f"{whole},{part} → {whole} ve {part}")
-    return found
+    return [f"{whole},{part} → {whole} ve {part}" for whole, part, ways in _splits(question, code)
+            if re.search(rf"\(\s*{whole}\s*,\s*{ways}\s*\)", code)]
+
+
+def repair_split(question: str, code: str) -> tuple[str, list[str]]:
+    """Put decimals back together that the program split: Rational(8, 4) → Rational('8.4') for the question's 8,4.
+
+    Applies only to numbers written with a comma in the question, so a real fraction such as Rational(1, 3)
+    stays. No model and no answer key is involved.
+    """
+    fixed = []
+    for whole, part, ways in _splits(question, code):
+        code, count = re.subn(rf"\b(Rational|Fraction)\(\s*{whole}\s*,\s*{ways}\s*\)", rf"\1('{whole}.{part}')", code)
+        if count:
+            fixed.append(f"{whole},{part}")
+    return code, fixed

@@ -1,7 +1,7 @@
 import pytest
 
 from llmath.config import MODELS
-from llmath.guard import protect_numbers, split_numbers
+from llmath.guard import protect_numbers, repair_split, split_numbers
 from llmath.llm import LLMResponse
 from llmath.pipeline import deep_spec, solve_events, solve_question
 from llmath.stepcheck import check_solution
@@ -37,6 +37,23 @@ def test_split_numbers_are_found_in_the_program():
     assert split_numbers("12,50 TL", "Rational(12, 5)") == ["12,50 → 12 ve 50"]
     assert split_numbers("12,05 TL", "Rational(12, 5)") == []
     assert split_numbers("8,4 litre", "x = 84 / 10  # 8,4 litre") == []            # a comment
+
+
+def test_split_decimals_are_put_back_together_and_real_fractions_stay():
+    question = "Metresi 12,50 TL olan kumaştan 8,4 metre alıp 1/3'ünü sattı."
+    code = "a = Rational(12, 5) * Rational(8, 4) * Rational(1, 3) * sympy.Rational(12, 50)"
+    assert repair_split(question, code) == (
+        "a = Rational('12.50') * Rational('8.4') * Rational(1, 3) * sympy.Rational('12.50')", ["12,50", "8,4"])
+    assert repair_split("11,5 TL", "Rational(11, 500)") == ("Rational(11, 500)", [])   # not the number itself
+    assert repair_split("(8, 4) noktası", "Rational(8, 4)") == ("Rational(8, 4)", [])
+
+
+def test_pipeline_repairs_the_program_only_with_the_guard_on():
+    program = "```python\nfrom sympy import Rational\nprint(Rational(8, 4) * 2)\n```"
+    on, off = (solve_question("8,4 litrenin 2 katı?", MODELS["qwen3-8b"], guard=guard, deep=False,
+                              stream=fake("\\boxed{16,8}", program)) for guard in (True, False))
+    assert (on["label"], on["methods"]["pot"]["repaired"], on["split"]) == ("guvenilir", ["8,4"], [])
+    assert (off["label"], off["methods"]["pot"]["repaired"]) == ("supheli", []) and off["split"]
 
 
 @pytest.mark.parametrize("solution, results", [

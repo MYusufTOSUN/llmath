@@ -157,8 +157,9 @@ async function run(question, recorded, still = false) {
   } finally { running = null; busy(false); }
 }
 const programHTML = (e) => e.code ? code(e.code, e.split) + `<p class="out">Çıktı: <b>${esc(e.stdout?.trim().split("\n").pop() || "yok")}</b>${e.rounds ? `<span class="tag">${e.rounds} kez düzeltildi</span>` : ""}</p>`
-  + (e.split?.length ? `<p class="tag bad">Virgül bölündü: ${esc(e.split.join(", "))}</p>` : "") + (e.error ? `<p class="small">${esc(e.error.trim().split("\n").pop())}</p>` : "")
+  + repaired(e) + (e.split?.length ? `<p class="tag bad">Virgül bölündü: ${esc(e.split.join(", "))}</p>` : "") + (e.error ? `<p class="small">${esc(e.error.trim().split("\n").pop())}</p>` : "")
   : '<p class="small">Model program yazmadı.</p>';
+const repaired = (m) => m.repaired?.length ? `<p class="tag good">Bölünen sayı onarıldı: ${esc(m.repaired.join(", "))}</p>` : "";
 function verdict(o, recorded) {
   const ok = o.label === "guvenilir";
   $("verdict").className = "verdict" + (ok ? "" : " doubt"); $("verdict").hidden = false;
@@ -173,7 +174,7 @@ $("ask").addEventListener("submit", async (e) => {
   const saved = examples.find((x) => x.text === text);
   if (status.live) run(text);
   else if (saved?.events) run(text, saved);
-  else note("Canlı çözüm için Ollama ve bir yerel model gerekiyor. Şimdilik hazır örneklerden birini seçebilirsin.");
+  else note("Canlı çözüm için model gerekiyor (python -m llmath.get_model). Şimdilik hazır örneklerden birini seçebilirsin.");
 });
 $("question").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("ask").requestSubmit(); });
 
@@ -182,7 +183,7 @@ let traps = [], results = null;
 function trapHTML(m, gold) {
   const value = (x) => { const [a, b = 1] = String(x).split("/"); return a / b; };
   const right = m.ok ?? Math.abs(value(m.answer) - value(gold)) < 1e-6;
-  return code(m.code, m.split) + `<p class="out">Çıktı: <b>${esc(m.answer ?? "yok")}${m.answer && plain(m.answer) !== m.answer ? ` = ${esc(plain(m.answer))}` : ""}</b><span class="tag ${right ? "good" : "bad"}">${right ? "Doğru" : `Yanlış, doğrusu ${esc(plain(gold))}`}</span></p>` + (m.split?.length ? `<p>Program ${esc(m.split[0].split(" → ")[0])} yerine <b>${esc(m.split[0].split(" → ")[1])}</b> okudu.</p>` : "");
+  return code(m.code, m.split) + `<p class="out">Çıktı: <b>${esc(m.answer ?? "yok")}${m.answer && plain(m.answer) !== m.answer ? ` = ${esc(plain(m.answer))}` : ""}</b><span class="tag ${right ? "good" : "bad"}">${right ? "Doğru" : `Yanlış, doğrusu ${esc(plain(gold))}`}</span></p>` + repaired(m) + (m.split?.length ? `<p>Program ${esc(m.split[0].split(" → ")[0])} yerine <b>${esc(m.split[0].split(" → ")[1])}</b> okudu.</p>` : "");
 }
 function showTrap() {
   const t = traps[$("trap-q").value]; if (!t) return;

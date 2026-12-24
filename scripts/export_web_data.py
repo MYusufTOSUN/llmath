@@ -124,10 +124,15 @@ def system(session) -> dict | None:
                                           if any(v["cot"][2].subset == s for v in items)}}
 
 
+def number_run(session) -> str:
+    """The latest number test; the second one also repairs split decimals in the program."""
+    return "sistem-sayi-2" if len(rows_of(session, "sistem-sayi-2")) >= 85 * 3 else "sistem-sayi-1"
+
+
 def numbers(session) -> dict:
     """The decimal-comma trap: Turkish programs of the two number sets, before and after the guard."""
     out = {}
-    for key, runs in {"before": ("numfmt-1", "numfmt-kumas-1"), "after": ("sistem-sayi-1",)}.items():
+    for key, runs in {"before": ("numfmt-1", "numfmt-kumas-1"), "after": (number_run(session),)}.items():
         rows = [(r, v, q) for name in runs for r, v, q in rows_of(session, name)
                 if (r.model_key, r.strategy, q.lang) == ("qwen3-8b", "pot", "tr")]
         if rows:
@@ -141,7 +146,7 @@ def traps(session, count: int = 8) -> list[dict]:
     def programs(names) -> dict:
         return {q.id: (r, v, q) for name in names for r, v, q in rows_of(session, name)
                 if (r.model_key, r.strategy, q.lang) == ("qwen3-8b", "pot", "tr")}
-    before, after = programs(("numfmt-1", "numfmt-kumas-1")), programs(("sistem-sayi-1",))
+    before, after = programs(("numfmt-1", "numfmt-kumas-1")), programs((number_run(session),))
     def side(row) -> dict:
         r, v, q = row
         return {"code": r.code, "answer": r.extracted_answer, "split": split_numbers(q.text, r.code),
