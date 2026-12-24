@@ -101,21 +101,25 @@ def show(s: dict) -> str:
     return f"{s['k']}/{s['n']} (%{100 * s['k'] / max(s['n'], 1):.1f})"
 
 
-def main() -> None:
+def tables(session) -> str:
     names = {"cot": "Adım adım", "pot": "Program", "number": "Sayı soruları, program", "split": "Virgülden bölünen program"}
     lines = ["# Eğitimden önce ve sonra", "", "| Model | Ölçüm | Önce | Sonra | Düzelen / bozulan | p |", "| --- |" + " --- |" * 5]
     flows = ["", "# Bütün akış", "", "| Model | Sorular | Adım adım | Program | Derin düşünme | LLMath | Güvenilir dediği | Şüpheli dediği | Ort. süre |",
              "| --- |" + " --- |" * 8]
+    for size, label in SIZES.items():
+        for name, g in sorted(before_after(session, size).items()):
+            lines.append(f"| {label} | {names.get(name, name)} | {show(g['before'])} | {show(g['after'])} | {g['won']} / {g['lost']} | {g['p']} |")
+        for run, title in ((f"sistem-{size}", "300 Türkçe soru"), (f"sistem-sayi-{size}", "85 sayı sorusu")):
+            if f := flow(session, run, f"llmath-{size}"):
+                for key, deep in (("with_deep", f"açık ({f['deep_used']} soruda)"), ("without_deep", "kapalı")):
+                    x = f[key]
+                    flows.append(f"| {label} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
+    return "\n".join(lines + flows) + "\n"
+
+
+def main() -> None:
     with SessionLocal() as session:
-        for size, label in SIZES.items():
-            for name, g in sorted(before_after(session, size).items()):
-                lines.append(f"| {label} | {names.get(name, name)} | {show(g['before'])} | {show(g['after'])} | {g['won']} / {g['lost']} | {g['p']} |")
-            for run, title in ((f"sistem-{size}", "300 Türkçe soru"), (f"sistem-sayi-{size}", "85 sayı sorusu")):
-                if f := flow(session, run, f"llmath-{size}"):
-                    for key, deep in (("with_deep", f"açık ({f['deep_used']} soruda)"), ("without_deep", "kapalı")):
-                        x = f[key]
-                        flows.append(f"| {label} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
-    text = "\n".join(lines + flows) + "\n"
+        text = tables(session)
     (ROOT / "outputs" / "egitim-1.md").write_text(text, encoding="utf-8")
     print(text)
 
