@@ -56,6 +56,14 @@ MODELS: dict[str, ModelSpec] = {
         # Qwen3 8B fine-tuned in this project on verified Turkish solutions (training/)
         ModelSpec("llmath-8b", "ollama", "llmath-8b", "LLMath 8B (kendi eğittiğimiz)", "LLMath", think=False,
                   base="Alibaba"),
+        # Small versions for computers without a graphics card; the untrained ones are the "before" measurement,
+        # quantized here from the same weights (Ollama's own qwen3 tags may point to later releases)
+        ModelSpec("qwen3-4b", "ollama", "qwen3-4b-q4", "Qwen3 4B (yerel)", "Alibaba", think=False),
+        ModelSpec("llmath-4b", "ollama", "llmath-4b", "LLMath 4B (kendi eğittiğimiz)", "LLMath", think=False,
+                  base="Alibaba"),
+        ModelSpec("qwen3-1.7b", "ollama", "qwen3-1.7b-q4", "Qwen3 1.7B (yerel)", "Alibaba", think=False),
+        ModelSpec("llmath-1.7b", "ollama", "llmath-1.7b", "LLMath 1.7B (kendi eğittiğimiz)", "LLMath", think=False,
+                  base="Alibaba"),
         ModelSpec("llama3.1-8b", "ollama", "llama3.1:8b", "Llama 3.1 8B (yerel)", "Meta"),
         # Ollama's deepseek-r1:8b is DeepSeek-R1 distilled onto Qwen3-8B (ollama show: architecture qwen3)
         ModelSpec("deepseek-r1-8b", "ollama", "deepseek-r1:8b", "DeepSeek-R1 8B (yerel)", "DeepSeek",
