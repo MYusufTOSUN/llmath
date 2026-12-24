@@ -45,6 +45,19 @@ def test_normalize_first_candidate(raw, first):
     assert normalize_answer(raw).candidates[0] == first
 
 
+@pytest.mark.parametrize("raw, first", [
+    ("Harald'ın ilk albümünün satılan kopya sayısı: 8000.0", "8000.0"),
+    ("Toplam harcanan para: 3200", "3200"),
+    ("4 haftada yenen yumurta: 28", "28"),                    # the number after the last colon
+    ("Bu beherlerden 4.0 dolusu su gerektirecektir.", "4.0"),
+    ("Sonuç 3/4 kadar olur", "3/4"),
+    ("4 haftada 28 gün vardır", "4 haftada 28 gün vardır"),   # two numbers: not guessed
+    ("-6,\\ 20", "-6, 20"),                                    # a list, not a decimal
+])
+def test_answers_printed_as_a_sentence(raw, first):
+    assert normalize_answer(raw).candidates[0] == first
+
+
 def test_words_that_may_be_math_are_kept():
     assert normalize_answer("2 x").candidates == ["2 x"]
     assert normalize_answer("3 pi").candidates == ["3 pi"]

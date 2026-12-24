@@ -167,6 +167,7 @@ def clean_latex(s: str) -> str:
     s = _brace_frac_arguments(s)
     s = re.sub(r"√\s*(\d+|[a-zA-Z])", r"\\sqrt{\1}", s)      # 11√2 -> 11\sqrt{2}
     s = re.sub(r"\\sqrt\s*([0-9a-zA-Z])", r"\\sqrt{\1}", s)   # \sqrt2 -> \sqrt{2}
+    s = re.sub(r",\s*\\(?:\s|;|:|quad|qquad)\s*", ", ", s)      # "-6,\ 20" lists two values, it is not -6,20
     s = re.sub(r"\\(?:left|right|displaystyle|!|,|;|:|\s)", "", s)
     s = re.sub(r"\^\{?\\circ\}?", "", s)
     s = re.sub(r"\^\{?\\(?:text|mathrm)\{(?:st|nd|rd|th)\}\}?", "", s)   # 12^{\text{th}} -> 12
@@ -239,6 +240,26 @@ def _is_unit(words: str) -> bool:
     return True
 
 
+_WORDS = re.compile(r"(?<![\\\w])[^\W\d_]{3,}")
+_SENTENCE_NUMBER = re.compile(r"(?<![\w.,])[+-]?\d+(?:[.,]\d+)*(?:/\d+)?(?![\d\w])")
+
+
+def _number_in_sentence(s: str) -> str | None:
+    """The answer of a program that prints a sentence: "Toplam harcanan para: 3200" -> "3200".
+
+    Only a sentence (two or more words) with exactly one number is read; with several numbers the text
+    after the last colon must have exactly one. LaTeX and formulas are never sentences.
+    """
+    words = [w for w in _WORDS.findall(s) if w.lower() not in _MATH_WORDS]
+    if len(words) < 2 or re.search(r"[\\=^{}<>|&()\[\]]", s):
+        return None
+    for part in (s, s.rpartition(":")[2] if ":" in s else ""):
+        numbers = _SENTENCE_NUMBER.findall(part)
+        if len(numbers) == 1:
+            return numbers[0]
+    return None
+
+
 def normalize_answer(text: str, answer_type: str | None = None) -> Normalized:
     """Turn a model's final answer into one or more canonical candidates."""
     notes: list[str] = []
@@ -261,6 +282,11 @@ def normalize_answer(text: str, answer_type: str | None = None) -> Normalized:
     interval = _sympy_interval(s)
     if interval:
         return Normalized([interval], notes=notes + ["SymPy aralığı"])
+
+    sentence = _number_in_sentence(s)
+    if sentence is not None:
+        s = sentence
+        notes.append("cümleden alındı")
 
     assignment = _ASSIGNMENT.match(s)
     if assignment and not _OR_WORDS.search(s):

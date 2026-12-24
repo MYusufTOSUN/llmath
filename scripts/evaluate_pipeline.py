@@ -30,7 +30,7 @@ from llmath.guard import split_numbers  # noqa: E402
 from llmath.llm import LLMError, sampling  # noqa: E402
 from llmath.pipeline import TRUSTED, solve_question  # noqa: E402
 from llmath.prompts import PROMPT_VERSION  # noqa: E402
-from llmath.service import get_or_create_run, model_status  # noqa: E402
+from llmath.service import get_or_create_run, model_status, recheck  # noqa: E402
 from llmath.verify import solution_text, verify  # noqa: E402
 
 SYSTEM = "sistem"
@@ -61,10 +61,9 @@ def store(session, run: Run, question: Question, model: str, outcome: dict) -> s
 
 
 def report(session, run: Run) -> str:
-    rows = session.execute(select(Response, Verification, Question)
-                           .join(Verification, Verification.response_id == Response.id)
-                           .join(Question, Question.id == Response.question_id)
-                           .where(Response.run_id == run.id)).all()
+    rows = [(r, recheck(r, q), q) for r, q in session.execute(
+        select(Response, Question).join(Question, Question.id == Response.question_id)
+        .where(Response.run_id == run.id)).all()]
     by_question: dict[tuple, dict] = {}
     for r, v, q in rows:
         by_question.setdefault((r.model_key, q.id), {"q": q})[r.strategy] = (r, v.status == "correct")

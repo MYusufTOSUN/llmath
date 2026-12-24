@@ -88,6 +88,15 @@ def record(session: Session, run: Run, question_text: str, question_id: str | No
     return row
 
 
+def recheck(response: Response, question: Question) -> Verdict:
+    """The verdict of the current verifier on a stored answer; the stored verdict is left as it is.
+
+    Analyses use this, so that runs verified with different versions are judged by the same rules.
+    """
+    return verify(question.gold, response.extracted_answer, question.answer_type, lang=question.lang,
+                  solution=solution_text(response.raw_output, response.exec_stdout), question=question.text)
+
+
 def next_to_annotate(session: Session, run_id: int, annotator: str, model: str | None = None,
                      skip: frozenset[int] = frozenset(), subset: str | None = None,
                      strategy: str | None = None) -> dict:

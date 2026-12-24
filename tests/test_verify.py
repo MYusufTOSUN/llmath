@@ -48,6 +48,8 @@ from llmath.verify import solution_text, to_fraction, verify
     ("(2, \\infty)", "Interval.open(2, oo)"),
     ("2", "(" + " + ".join(["1/100"] * 200) + ")"),                      # long but plain arithmetic
     ("(2, 9)", "(2 < x) & (x < 9)"),
+    ("\\{-6, 20\\}", "-6,\\ 20"),
+    ("21", "Mitchell Liam'dan 21.0 dolar fazla kazandı."),
     ("6 - 5i", "2 - 3*(-1)**(3/4)*sqrt(2) - 3*I + (-1)**(1/4)*sqrt(2)"),   # i in the gold, I from SymPy
 ])
 def test_equivalent_answers_are_correct(gold, pred):

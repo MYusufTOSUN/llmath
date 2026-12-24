@@ -20,10 +20,12 @@ sys.path.insert(0, str(ROOT))
 from sqlalchemy import select  # noqa: E402
 
 from llmath.cascade import mcnemar_exact, wilson  # noqa: E402
-from llmath.db import Annotation, Question, Response, Run, SessionLocal, Verification  # noqa: E402
+from llmath.db import Annotation, Question, Response, Run, SessionLocal  # noqa: E402
 from llmath.guard import split_numbers  # noqa: E402
 from llmath.sandbox import tidy_traceback  # noqa: E402
+from llmath.service import recheck  # noqa: E402
 from llmath.taxonomy import ERROR_TYPES, UNDETERMINED, read_label, run_status  # noqa: E402
+from llmath.verify import Verdict  # noqa: E402
 
 OUT = ROOT / "web" / "data"
 NAMES = {"gemini-flash-lite": "Gemini 3.5 Flash-Lite", "qwen3-8b-think": "Qwen3 8B (düşünen)", "qwen3-8b": "Qwen3 8B",
@@ -38,14 +40,14 @@ def share(values: list[bool]) -> dict:
     return {"k": sum(values), "n": len(values), "low": round(100 * low, 1), "high": round(100 * high, 1)}
 
 
-def rows_of(session, name: str) -> list[tuple[Response, Verification, Question]]:
+def rows_of(session, name: str) -> list[tuple[Response, Verdict, Question]]:
+    """A run's answers with the verdict of the current verifier (the stored verdicts are not changed)."""
     run = session.scalars(select(Run).where(Run.name == name)).first()
     if run is None:
         return []
-    return session.execute(select(Response, Verification, Question)
-                           .join(Verification, Verification.response_id == Response.id)
-                           .join(Question, Question.id == Response.question_id)
-                           .where(Response.run_id == run.id, Response.error.is_(None))).all()
+    pairs = session.execute(select(Response, Question).join(Question, Question.id == Response.question_id)
+                            .where(Response.run_id == run.id, Response.error.is_(None))).all()
+    return [(r, recheck(r, q), q) for r, q in pairs]
 
 
 def accuracy(rows) -> list[dict]:
@@ -134,6 +136,26 @@ def numbers(session) -> dict:
     return out
 
 
+def traps(session, count: int = 8) -> list[dict]:
+    """Questions where the plain program split a Turkish decimal, next to the program written with the guard."""
+    def programs(names) -> dict:
+        return {q.id: (r, v, q) for name in names for r, v, q in rows_of(session, name)
+                if (r.model_key, r.strategy, q.lang) == ("qwen3-8b", "pot", "tr")}
+    before, after = programs(("numfmt-1", "numfmt-kumas-1")), programs(("sistem-sayi-1",))
+    def side(row) -> dict:
+        r, v, q = row
+        return {"code": r.code, "answer": r.extracted_answer, "split": split_numbers(q.text, r.code),
+                "ok": v.status == "correct"}
+    chosen, used = [], Counter()
+    for qid in sorted(before):
+        row = before[qid]
+        kind = qid.split("-")[1]
+        if qid in after and row[1].status != "correct" and split_numbers(row[2].text, row[0].code) and used[kind] < 4:
+            used[kind] += 1
+            chosen.append({"id": qid, "text": row[2].text, "gold": row[2].gold, "off": side(row), "on": side(after[qid])})
+    return chosen[:count]
+
+
 def answers(rows, per_set: int = 14) -> dict:
     """A fixed sample of questions with every model's answer; questions the models disagree on come first."""
     cells, texts = defaultdict(dict), {}
@@ -163,7 +185,10 @@ def main() -> None:
         rows = rows_of(session, "main-2")
         results = {"answers": len(rows), "questions": len({q.id for _, _, q in rows}), "accuracy": accuracy(rows),
                    "errors": errors(session, rows), "system": system(session), "numbers": numbers(session)}
-        for name, data in (("results", results), ("answers", answers(rows))):
+        shown = [("results", results), ("answers", answers(rows))]
+        if trap := traps(session):
+            shown.append(("traps", trap))
+        for name, data in shown:
             text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
             if "Users\\" in text or "AppData" in text:
                 sys.exit(f"{name}.json yerel bir dosya yolu içeriyor; yazılmadı")
