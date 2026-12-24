@@ -57,6 +57,7 @@ def store(session, run: Run, question: Question, model: str, outcome: dict) -> s
     source = outcome["votes"][0] if outcome["votes"] else "cot"
     summary = {k: outcome[k] for k in ("answer", "label", "reason", "votes", "changes", "split", "checks", "seconds")}
     summary["repaired"] = outcome["methods"]["pot"]["repaired"]
+    summary["renamed"] = outcome["methods"]["pot"]["renamed"]
     add(SYSTEM, outcome["answer"], json.dumps(summary, ensure_ascii=False), seconds=outcome["seconds"])
     return status.get(source, "unparsed")
 

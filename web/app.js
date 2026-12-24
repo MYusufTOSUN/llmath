@@ -159,7 +159,8 @@ async function run(question, recorded, still = false) {
 const programHTML = (e) => e.code ? code(e.code, e.split) + `<p class="out">Çıktı: <b>${esc(e.stdout?.trim().split("\n").pop() || "yok")}</b>${e.rounds ? `<span class="tag">${e.rounds} kez düzeltildi</span>` : ""}</p>`
   + repaired(e) + (e.split?.length ? `<p class="tag bad">Virgül bölündü: ${esc(e.split.join(", "))}</p>` : "") + (e.error ? `<p class="small">${esc(e.error.trim().split("\n").pop())}</p>` : "")
   : '<p class="small">Model program yazmadı.</p>';
-const repaired = (m) => m.repaired?.length ? `<p class="tag good">Bölünen sayı onarıldı: ${esc(m.repaired.join(", "))}</p>` : "";
+const repaired = (m) => (m.repaired?.length ? `<p class="tag good">Bölünen sayı onarıldı: ${esc(m.repaired.join(", "))}</p>` : "")
+  + (m.renamed?.length ? `<p class="tag good">Python'a ayrılmış ad değiştirildi: ${esc(m.renamed.join(", "))}</p>` : "");
 function verdict(o, recorded) {
   const ok = o.label === "guvenilir";
   $("verdict").className = "verdict" + (ok ? "" : " doubt"); $("verdict").hidden = false;

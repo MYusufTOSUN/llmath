@@ -21,3 +21,4 @@ runtime/
 .idea/
 Thumbs.db
 .DS_Store
+unsloth_compiled_cache/

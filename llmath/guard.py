@@ -8,6 +8,8 @@ the way they are written changes.
 
 from __future__ import annotations
 
+import ast
+import keyword
 import re
 from dataclasses import dataclass
 
@@ -100,3 +102,26 @@ def repair_split(question: str, code: str) -> tuple[str, list[str]]:
         if count:
             fixed.append(f"{whole},{part}")
     return code, fixed
+
+
+_KEYWORD_ASSIGNED = re.compile(rf"^[ \t]*({'|'.join(k for k in keyword.kwlist if k.islower())})[ \t]*=(?!=)", re.MULTILINE)
+
+
+def repair_names(code: str) -> tuple[str, list[str]]:
+    """Rename variables that are Python keywords: elif = 1.3 → elif_ = 1.3.
+
+    Elif is a common Turkish name, and a program that names a variable after the person stops with a syntax
+    error. Only a program that does not parse is touched, and only when it parses afterwards.
+    """
+    def parses(text: str) -> bool:
+        try:
+            ast.parse(text)
+        except (SyntaxError, ValueError):
+            return False
+        return True
+
+    names = list(dict.fromkeys(_KEYWORD_ASSIGNED.findall(code)))
+    if not names or parses(code):
+        return code, []
+    renamed = re.sub(rf"(?<![\w'\"])({'|'.join(names)})(?!\w)", r"\1_", code)
+    return (renamed, names) if parses(renamed) else (code, [])

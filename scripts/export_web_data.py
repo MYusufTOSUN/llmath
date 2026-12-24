@@ -175,17 +175,21 @@ def traps(session, count: int = 8) -> list[dict]:
 
 def own_model(session) -> dict | None:
     """Our trained models against the same models before training, on the same Turkish questions."""
-    parts, groups = {"cot": "300 Türkçe soru, adım adım", "pot": "300 Türkçe soru, program", "number": "85 sayı sorusu, program"}, []
+    parts, groups = {"cot": "300 Türkçe soru, adım adım", "pot": "300 Türkçe soru, program", "number": "85 sayı sorusu, program",
+                     "number named": "85 sayı sorusu, program, adlar onarılmış"}, []
     for size, label in SIZES.items():
         result = before_after(session, size)
-        for key, n in (("cot", 300), ("pot", 300), ("number", 85)):
-            if key in result and result[key]["after"]["n"] == n:         # a half-finished measurement is not shown
+        for key, n in (("cot", 300), ("pot", 300), ("number", 85), ("number named", 85)):
+            if key in result and result[key]["after"]["n"] >= n - 3:     # a half-finished measurement is not shown
                 g = result[key]
                 groups.append({"name": f"Qwen3 {label}: {parts[key]}", "before": g["before"], "after": g["after"],
                                "won": g["won"], "lost": g["lost"], "p": g["p"]})
     return groups and {"title": "Kendi eğittiğimiz modeller",
                        "text": "Küçük modelleri, cevap anahtarıyla doğrulanmış Türkçe çözümlerle eğittik. Ölçümdeki sorular eğitimde "
-                               "kullanılmadı. Çubuklar aynı modelin aynı sorulardaki eğitimden önceki ve sonraki doğruluğunu gösterir.",
+                               "kullanılmadı. Çubuklar aynı modelin aynı sorulardaki eğitimden önceki ve sonraki doğruluğunu gösterir. "
+                               "Eğitilen modeller programdaki değişkene sorudaki kişinin adını veriyor; Elif adı Python'da ayrılmış "
+                               "bir sözcük olduğu için o programlar çalışmıyor. \"Adlar onarılmış\" satırı, uygulamadaki otomatik ad "
+                               "düzeltmesinden sonraki sonuçtur.",
                        "groups": groups} or None
 
 

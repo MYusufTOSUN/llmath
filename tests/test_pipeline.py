@@ -1,7 +1,7 @@
 import pytest
 
 from llmath.config import MODELS
-from llmath.guard import protect_numbers, repair_split, split_numbers
+from llmath.guard import protect_numbers, repair_names, repair_split, split_numbers
 from llmath.llm import LLMResponse
 from llmath.pipeline import deep_spec, solve_events, solve_question
 from llmath.stepcheck import check_solution
@@ -37,6 +37,14 @@ def test_split_numbers_are_found_in_the_program():
     assert split_numbers("12,50 TL", "Rational(12, 5)") == ["12,50 → 12 ve 50"]
     assert split_numbers("12,05 TL", "Rational(12, 5)") == []
     assert split_numbers("8,4 litre", "x = 84 / 10  # 8,4 litre") == []            # a comment
+
+
+def test_a_variable_named_elif_is_renamed_and_a_real_elif_stays():
+    assert repair_names("ayse = 2\nelif = 3\nprint(ayse + elif)") == ("ayse = 2\nelif_ = 3\nprint(ayse + elif_)", ["elif"])
+    branch = "if x == 1:\n    y = 1\nelif x == 2:\n    y = 2"
+    assert repair_names(branch) == (branch, [])
+    assert repair_names("lambda = symbols('lambda')") == ("lambda_ = symbols('lambda')", ["lambda"])
+    assert repair_names("elif = 3\nprint((elif)") == ("elif = 3\nprint((elif)", [])      # still broken, left alone
 
 
 def test_split_decimals_are_put_back_together_and_real_fractions_stay():

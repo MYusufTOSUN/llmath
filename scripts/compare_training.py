@@ -3,6 +3,10 @@
 Reads the runs egitim-1 (single answers) and sistem-<size>, sistem-sayi-<size> (the pipeline). The thinking stage
 can be switched off afterwards from the stored answers, because it only runs after the two methods disagreed.
 
+The rows "adlar onarılmış" run the stored programs again after guard.repair_names, for both models: the trained
+ones name a variable elif after the person in the question, which is a Python keyword. This was found in the
+results of the number set, so the unrepaired rows stay the main comparison.
+
 Örnek: python scripts/compare_training.py
 """
 
@@ -11,6 +15,7 @@ from __future__ import annotations
 import json
 import sys
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -20,8 +25,11 @@ from sqlalchemy import select  # noqa: E402
 
 from llmath.cascade import answers_agree, mcnemar_exact, wilson  # noqa: E402
 from llmath.db import Question, Response, Run, SessionLocal  # noqa: E402
-from llmath.guard import split_numbers  # noqa: E402
+from llmath.guard import repair_names, split_numbers  # noqa: E402
+from llmath.sandbox import run_code  # noqa: E402
 from llmath.service import recheck  # noqa: E402
+from llmath.solver import program_answer  # noqa: E402
+from llmath.verify import verify  # noqa: E402
 
 SIZES = {"0.6b": "0.6B", "1.7b": "1.7B", "4b": "4B", "8b": "8B"}
 OLD_8B = {"main": "main-2", "number": ("numfmt-1", "numfmt-kumas-1")}     # the 8B model was measured before
@@ -50,16 +58,32 @@ def is_number_item(q: Question) -> bool:
     return q.subset not in ("P1", "P2", "P3")
 
 
+def named(rows: dict) -> dict:
+    """Is each program right once keyword variables are renamed; only the programs this changes run again."""
+    right = {key: ok for key, (_, ok, _) in rows.items() if key[0] == "pot"}
+    changed = {key: code for key in right for code, names in [repair_names(rows[key][0].code or "")] if names}
+    with ThreadPoolExecutor(4) as pool:
+        for key, result in zip(changed, pool.map(run_code, changed.values())):
+            response, _, q = rows[key]
+            right[key] = verify(q.gold, program_answer(result)[0], q.answer_type, lang=q.lang, question=q.text,
+                                solution=response.raw_output or "").status == "correct"
+    return right
+
+
 def before_after(session, size: str) -> dict:
     """Paired comparison on the questions that both the untrained and the trained model answered."""
     old_runs = ("egitim-1",) if size != "8b" else (OLD_8B["main"], *OLD_8B["number"])
     old, new = load(session, old_runs, f"qwen3-{size}"), load(session, ("egitim-1",), f"llmath-{size}")
     groups = defaultdict(lambda: ([], []))
+    old_named, new_named = named(old), named(new)
     for key in sorted(old.keys() & new.keys()):
         strategy, q = key[0], old[key][2]
         name = "number" if is_number_item(q) else strategy
         for side, row in zip(groups[name], (old[key], new[key])):
             side.append(row[1])
+        if strategy == "pot":
+            for side, right in zip(groups[f"{name} named"], (old_named, new_named)):
+                side.append(right[key])
         if name == "number":
             for side, row in zip(groups["split"], (old[key], new[key])):
                 side.append(bool(split_numbers(q.text, row[0].code)))
@@ -102,7 +126,8 @@ def show(s: dict) -> str:
 
 
 def tables(session) -> str:
-    names = {"cot": "Adım adım", "pot": "Program", "number": "Sayı soruları, program", "split": "Virgülden bölünen program"}
+    names = {"cot": "Adım adım", "pot": "Program", "number": "Sayı soruları, program", "split": "Virgülden bölünen program",
+             "number named": "Sayı soruları, program (adlar onarılmış)", "pot named": "Program (adlar onarılmış)"}
     lines = ["# Eğitimden önce ve sonra", "", "| Model | Ölçüm | Önce | Sonra | Düzelen / bozulan | p |", "| --- |" + " --- |" * 5]
     flows = ["", "# Bütün akış", "", "| Model | Sorular | Adım adım | Program | Derin düşünme | LLMath | Güvenilir dediği | Şüpheli dediği | Ort. süre |",
              "| --- |" + " --- |" * 8]
@@ -110,10 +135,13 @@ def tables(session) -> str:
         for name, g in sorted(before_after(session, size).items()):
             lines.append(f"| {label} | {names.get(name, name)} | {show(g['before'])} | {show(g['after'])} | {g['won']} / {g['lost']} | {g['p']} |")
         for run, title in ((f"sistem-{size}", "300 Türkçe soru"), (f"sistem-sayi-{size}", "85 sayı sorusu")):
-            if f := flow(session, run, f"llmath-{size}"):
+            for model, version in ((f"qwen3-{size}", "eğitilmemiş"), (f"llmath-{size}", "eğitilmiş")):
+                f = flow(session, run, model)
+                if f is None:
+                    continue
                 for key, deep in (("with_deep", f"açık ({f['deep_used']} soruda)"), ("without_deep", "kapalı")):
                     x = f[key]
-                    flows.append(f"| {label} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
+                    flows.append(f"| {label} {version} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
     return "\n".join(lines + flows) + "\n"
 
 
