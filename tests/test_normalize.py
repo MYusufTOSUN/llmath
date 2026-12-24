@@ -1,6 +1,7 @@
 import pytest
 
-from llmath.normalize import normalize_answer, normalize_gold, number_readings, strip_wrappers
+from llmath.normalize import (asks_for_percent, normalize_answer, normalize_gold, number_convention,
+                              number_readings, strip_wrappers)
 
 
 @pytest.mark.parametrize("token, readings, ambiguous", [
@@ -53,6 +54,48 @@ def test_percent_gives_both_readings():
     result = normalize_answer("%25")
     assert result.candidates == ["25", "25/100"]
     assert "yüzde" in result.notes
+    assert result.readings == {"yuzde": "25", "oran": "25/100"}
+
+
+def test_only_ambiguous_numbers_have_two_readings():
+    assert normalize_answer("1.250 TL'dir").readings == {"tr": "1250", "en": "1.250"}
+    assert normalize_answer("1,250").readings == {"tr": "1.250", "en": "1250"}
+    assert normalize_answer("3,5").readings is None
+    assert normalize_answer("1.250,75").readings is None
+
+
+@pytest.mark.parametrize("text, convention", [
+    ("Benzinin litresi 3,5 TL, toplam 2,75 TL eder.", "tr"),
+    ("3.5 litres cost 0.25 dollars", "en"),
+    ("Toplam 1.250.000 TL", "tr"),
+    ("1,250,000 dollars in total", "en"),
+    ("1.250,75 TL", "tr"),
+    ("$1,250.75", "en"),
+    ("$2{,}5 \\cdot 4$", "tr"),                        # LaTeX decimal comma
+    ("Cevap 1.250", None),                             # the ambiguous number itself proves nothing
+    ("Cevap 1,250", None),
+    ("3,5 ile 2.25 toplanır", None),                   # evidence for both conventions
+    ("A(3,5) noktası ve [2,7] aralığı", None),         # a coordinate and an interval
+    ("Adımlar: 1,2,3 ve tarih 22.10.2026", None),      # a list and a date
+    ("48 + 7 = 55", None),
+    ("", None),
+])
+def test_number_convention_uses_unambiguous_numbers_only(text, convention):
+    assert number_convention(text) == convention
+
+
+@pytest.mark.parametrize("question, asks", [
+    ("Dişçi, James'in dişlerinin yüzde kaçını tedavi etmiştir?", True),
+    ("What percentage of James' teeth does the dentist fix?", True),
+    ("Bu olayın olasılığı nedir? Cevabı yüzde olarak yazın.", True),
+    ("Bir zar atılıyor. Üst yüze 6 gelme olasılığı kaçtır?", False),
+    ("İndirim yüzdesi 20'dir. İndirimli fiyat kaç TL olur?", False),            # given, not asked
+    ("50 percent of the deer are bucks. How many bucks are there?", False),
+    ("Bu yüzden Arda 12 saksı aldı. Kaç lira ödedi?", False),                    # "bu yüzden" = therefore
+    ("Sınıfın kaçta kaçı kızdır", False),
+])
+def test_asks_for_percent(question, asks):
+    assert asks_for_percent(question) is asks
 
 
 def test_multiple_answers_become_a_set():

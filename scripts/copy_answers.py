@@ -82,7 +82,8 @@ def copy(session: Session, source: Run, target: Run, ids: set[str],
             if response.verification is not None:
                 v = response.verification
                 session.add(Verification(response_id=clone.id, status=v.status, layer=v.layer, detail=v.detail,
-                                         ambiguous_format=v.ambiguous_format, normalized=v.normalized))
+                                         ambiguous_format=v.ambiguous_format, normalized=v.normalized,
+                                         number_rule=v.number_rule, reading_sensitive=v.reading_sensitive))
             copied[(response.model_key, response.strategy)] += 1
         have = {(a.annotator, a.created_at) for a in target_labels.get(clone.id, [])}
         for a in source_labels.get(response.id, []):

@@ -32,7 +32,7 @@ Aşağıdaki komutlar proje klasöründe, sanal ortamın Python'u ile çalışt�
 | LLM-hakem ön etiketleri | `python -m llmath.judge --run main-1 --judge gemini-flash --models qwen3-8b`; insan etiketleriyle uyum için `--agreement` |
 | Testler | `python -m pytest` |
 | Hata etiketleme kod kitabı | `python -m llmath.taxonomy` |
-| Bir çalıştırmayı güncel sandbox ve doğrulayıcıyla yeniden değerlendir | `python scripts/reverify.py --name main-1` (model yeniden çağrılmaz; değişenler `outputs/reverify-main-1-<zaman>.csv`) |
+| Bir çalıştırmayı güncel sandbox ve doğrulayıcıyla yeniden değerlendir | `python scripts/reverify.py --name main-1` (model yeniden çağrılmaz; değişenler `outputs/reverify-main-1-<zaman>.csv`). `--report` veritabanına yazmaz, yalnız fark raporu üretir |
 | Sayı yazımı deneyi | `python -m llmath.runner --name numfmt-1 --data data/number_format_v1.jsonl --models gemini-flash-lite`; PoT istem varyantları ayrı bir `--name` ile: `--strategies pot --prompt-variant norational` ya da `--strategies pot --langs tr --prompt-variant trnote` |
 | Pilot veri setini yeniden üret | `python scripts/build_pilot_set.py` |
 | Ana veri setini yeniden üret | `python scripts/build_main_set.py` (inceleme listesi: `outputs/main_v1_review.md`) |
@@ -116,10 +116,18 @@ Bilinen bir yanlılık riski var: kısmen Gemini ile üretilmiş GSM8K-TR Gemini
 ## Doğrulama katmanları (`llmath/verify.py`)
 
 1. **Çıkarım:** son `\boxed{}`, "Cevap:" satırı ya da son sayı (PoT'de programın son çıktı satırı).
-2. **Türkçe normalleştirme** (`llmath/normalize.py`): ondalık virgül (`3,5`), binlik nokta (`1.250`), `%25`, para birimleri (`\$221`, `₺300`), birimler ve ekler (`25 TL'dir`, `15 kasa`, `864 \text{ in}^2`), `x = 4`, `x = 2 veya x = -3`. Belirsiz yazımlar (`1.250` → 1250 mi, 1,25 mi?) her iki okumayla denenir ve işaretlenir. Sayıdan sonra gelen kelime değişken ya da fonksiyon olabiliyorsa (`2 x`, `3 pi`) silinmez.
-3. **Metin eşitliği → sayısal eşitlik → Math-Verify → SymPy** (sabitlerde sayısal, değişkenli ifadelerde rastgele nokta testi).
+2. **Türkçe normalleştirme** (`llmath/normalize.py`): ondalık virgül (`3,5`), binlik nokta (`1.250`), `%25`, para birimleri (`\$221`, `₺300`), birimler ve ekler (`25 TL'dir`, `15 kasa`, `864 \text{ in}^2`), `x = 4`, `x = 2 veya x = -3`. Sayıdan sonra gelen kelime değişken ya da fonksiyon olabiliyorsa (`2 x`, `3 pi`) silinmez.
+3. **Belirsiz yazımın okunması:** `1.250` hem 1250 hem 1,25 olabilir. Hangisinin geçerli olduğu, cevap anahtarına bakılmadan seçilir:
+   - Çözümde belirsiz olmayan bir sayı varsa onun yazımı geçerlidir (`3,5` Türkçe, `3.5` İngilizce yazım) → `cozum_kaniti`.
+   - Çözümde böyle bir sayı yoksa ya da iki yazım birden varsa sorunun dili geçerlidir → `soru_dili`.
+   - `%25` gibi bir cevap, soru yüzde soruyorsa 25, oran ya da olasılık soruyorsa 25/100 okunur → `soru_ifadesi`.
+
+   Seçen kural ve öteki okumanın kararı değiştirip değiştirmeyeceği her cevapta saklanır.
+4. **Metin eşitliği → sayısal eşitlik → Math-Verify → SymPy** (sabitlerde sayısal, değişkenli ifadelerde rastgele nokta testi).
 
 Her kararın hangi katmanda verildiği veritabanına yazılır; böylece katmanların güvenilirliği insan etiketine göre ölçülebilir.
+
+24 Aralık 2026'ya kadar belirsiz bir yazım iki okumayla da denenir, biri anahtarla eşleşirse cevap doğru sayılırdı. Yeni kural kayıtlı cevaplarda hiçbir kararı değiştirmedi (main-1: 4.200, main-2: 4.920 cevap; `python scripts/reverify.py --name main-2 --report`). main-2'de belirsiz yazımlı 10 cevap var: 5'inde çözümdeki sayılar, 3'ünde sorunun dili, 2'sinde sorunun ifadesi belirleyici oldu. Onunda da öteki okuma kararı değiştirirdi.
 
 ## Kademeli çözüm (`llmath/cascade.py`)
 

@@ -14,7 +14,7 @@ from .llm import ollama_models
 from .prompts import PROMPT_VERSION
 from .solver import SolveResult, solve
 from .taxonomy import run_status
-from .verify import Verdict, verify
+from .verify import Verdict, solution_text, verify
 
 
 def model_status(spec: ModelSpec, local_models: set[str] | None = None) -> tuple[bool, str]:
@@ -57,7 +57,8 @@ def solve_and_verify(question_text: str, gold: str | None, spec: ModelSpec, stra
         return result, Verdict("unparsed", "llm_error", result.error)
     if gold is None:
         return result, None
-    return result, verify(gold, result.answer, answer_type)
+    solution = solution_text(result.response.text if result.response else None, result.exec_stdout)
+    return result, verify(gold, result.answer, answer_type, solution=solution, lang=lang, question=question_text)
 
 
 def record(session: Session, run: Run, question_text: str, question_id: str | None,
@@ -82,7 +83,8 @@ def record(session: Session, run: Run, question_text: str, question_id: str | No
     if verdict is not None:
         session.add(Verification(response_id=row.id, status=verdict.status, layer=verdict.layer,
                                  detail=verdict.detail, ambiguous_format=verdict.ambiguous_format,
-                                 normalized=verdict.normalized))
+                                 normalized=verdict.normalized, number_rule=verdict.number_rule,
+                                 reading_sensitive=verdict.reading_sensitive))
     return row
 
 

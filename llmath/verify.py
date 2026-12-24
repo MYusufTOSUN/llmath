@@ -2,6 +2,17 @@
 
 Every verdict records the layer that decided it, so that the reliability of
 each layer can later be measured against human labels (research question AS4).
+
+An ambiguous number such as "1.250" or "1,250" is read by one convention, chosen
+without looking at the answer key: the convention the model's own solution
+shows with unambiguous numbers ("cozum_kaniti"), or, when the solution shows
+none or both, the convention of the question's language ("soru_dili": Turkish
+dot thousands and comma decimals, English comma thousands and dot decimals).
+A percentage such as "%25" is read as 25 when the question asks for a percentage
+and as 25/100 when it asks for a ratio ("soru_ifadesi"). The verdict records
+which rule chose the reading and whether the other reading would have changed
+the verdict ("reading_sensitive"). When nothing decides, as when the cascade
+compares two answers without their question, both readings are tried.
 """
 
 from __future__ import annotations
@@ -17,7 +28,7 @@ import sympy
 from sympy.parsing.sympy_parser import (convert_xor, implicit_multiplication_application,
                                         parse_expr, standard_transformations)
 
-from .normalize import normalize_answer, normalize_gold
+from .normalize import asks_for_percent, normalize_answer, normalize_gold, number_convention
 
 
 @dataclass
@@ -27,15 +38,52 @@ class Verdict:
     detail: str = ""
     ambiguous_format: bool = False
     normalized: str | None = None
+    number_rule: str | None = None          # what chose the reading: cozum_kaniti | soru_dili | soru_ifadesi
+    reading_sensitive: bool | None = None   # the other reading would have changed the verdict
 
 
-def verify(gold: str, pred: str | None, answer_type: str | None = None) -> Verdict:
+def solution_text(raw_output: str | None, exec_stdout: str | None = None) -> str:
+    """What the model wrote (with its program, for PoT) and what the program printed: the evidence for
+    the number-writing convention of its answer."""
+    return "\n".join(part for part in (raw_output, exec_stdout) if part)
+
+
+def choose_reading(readings: dict[str, str], solution: str | None, lang: str | None,
+                   question: str | None) -> tuple[str | None, str | None]:
+    """The reading of an ambiguous answer and the rule that chose it; (None, None) when nothing decides.
+
+    The answer key is not a parameter on purpose: the choice cannot depend on it.
+    """
+    if "yuzde" in readings:
+        if not question:
+            return None, None
+        return ("yuzde" if asks_for_percent(question) else "oran"), "soru_ifadesi"
+    convention = number_convention(solution or "")
+    if convention is not None:
+        return convention, "cozum_kaniti"
+    return (lang, "soru_dili") if lang in readings else (None, None)
+
+
+def verify(gold: str, pred: str | None, answer_type: str | None = None, solution: str | None = None,
+           lang: str | None = None, question: str | None = None) -> Verdict:
     if pred is None or not str(pred).strip():
         return Verdict("unparsed", "extraction", "cevap çıkarılamadı")
     expected = normalize_gold(gold)
     norm = normalize_answer(str(pred), answer_type)
-    amb = norm.ambiguous
-    candidates = [c for c in norm.candidates if is_safe(c)]
+    if norm.readings:
+        chosen, rule = choose_reading(norm.readings, solution, lang, question)
+        if chosen is not None:
+            verdict = _decide(expected, [norm.readings[chosen]], True)
+            others = [text for key, text in norm.readings.items() if key != chosen]
+            verdict.number_rule = rule
+            verdict.reading_sensitive = _decide(expected, others, True).status != verdict.status
+            return verdict
+    return _decide(expected, norm.candidates, norm.ambiguous)
+
+
+def _decide(expected: str, readings: list[str], amb: bool) -> Verdict:
+    """The layered comparison: correct when any of the readings matches the gold."""
+    candidates = [c for c in readings if is_safe(c)]
     if not candidates:
         return Verdict("unparsed", "safety", "güvenle ayrıştırılamayan ifade", amb)
 

@@ -1,8 +1,10 @@
 """Normalize answer strings, with Turkish number formats in mind.
 
 Turkish writes 3,5 for 3.5 and 1.250 for 1250. A model may follow either
-convention, so an ambiguous string yields several candidate readings and the
-verifier accepts a match on any of them. Gold answers are stored in a single
+convention, so an ambiguous string ("1.250", "1,250") yields its Turkish and its
+English reading, and a percentage ("%25") yields 25 and 25/100. The verifier
+chooses between them without looking at the answer key (see number_convention(),
+asks_for_percent() and verify.verify()). Gold answers are stored in a single
 canonical form (dot decimals, no thousands separators, LaTeX for expressions)
 and only have their wrappers removed.
 """
@@ -36,8 +38,72 @@ _OR_WORDS = re.compile(r"\s+(?:veya|ya da|yahut|ve|or|and)\s+", re.IGNORECASE)  
 @dataclass
 class Normalized:
     candidates: list[str]
-    ambiguous: bool = False          # Turkish and English readings disagree
+    ambiguous: bool = False          # Turkish and English readings disagree (or a percent: 25 or 25/100)
     notes: list[str] = field(default_factory=list)
+    # What an ambiguous answer can mean: {"tr": ..., "en": ...} for a number like "1.250",
+    # {"yuzde": "25", "oran": "25/100"} for a percentage.
+    readings: dict[str, str] | None = None
+
+
+# A number as written in running text, never a piece of a longer one.
+_TEXT_NUMBER = re.compile(r"(?<![\d.,])\d[\d.,]*\d|(?<![\d.,])\d")
+
+
+def _convention_of(token: str) -> str | None:
+    """The writing convention a number token can only belong to: "tr", "en", or None when it fits both
+    ("1.250", "1,250") or is not a well-formed number (a list like "1,2,3", a date like "22.10.2026")."""
+    if "." in token and "," in token:
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+,\d+", token):
+            return "tr"                                                  # 1.250,75
+        return "en" if re.fullmatch(r"\d{1,3}(?:,\d{3})+\.\d+", token) else None   # 1,250.75
+    if "," in token:
+        if re.fullmatch(r"\d{1,3}(?:,\d{3}){2,}", token):
+            return "en"                                                  # 1,250,000
+        if re.fullmatch(r"\d+,\d+", token) and not re.fullmatch(r"\d{1,3},\d{3}", token):
+            return "tr"                                                  # 3,5 · 2,75 · 3,1416
+        return None
+    if "." in token:
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3}){2,}", token):
+            return "tr"                                                  # 1.250.000
+        if re.fullmatch(r"\d+\.\d+", token) and not re.fullmatch(r"\d{1,3}\.\d{3}", token):
+            return "en"                                                  # 3.5 · 0.25 · 3.14159
+    return None
+
+
+def number_convention(text: str) -> str | None:
+    """The number-writing convention a solution shows, from its unambiguous numbers.
+
+    "3,5" or "1.250.000" is Turkish, "3.5" or "1,250,000" English. Returns "tr" or "en" when the text
+    has evidence of one convention only, None when it has none or both. A number directly inside
+    brackets, like the coordinate in "(3,5)", is not evidence; "2{,}5" (LaTeX) is a Turkish decimal.
+    """
+    text = text.replace("{,}", ",")
+    found = set()
+    for match in _TEXT_NUMBER.finditer(text):
+        before = text[match.start() - 1] if match.start() else ""
+        after = text[match.end()] if match.end() < len(text) else ""
+        if (before and before in "([{") or (after and after in ")]}"):
+            continue
+        convention = _convention_of(match.group(0))
+        if convention:
+            found.add(convention)
+    return found.pop() if len(found) == 1 else None
+
+
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
+_ASKS_PERCENT = re.compile(r"yüzde\s+kaç|kaç\s+yüzde|yüzdesi|yüzde\s+olarak|percent", re.IGNORECASE)
+
+
+def asks_for_percent(question: str) -> bool:
+    """Whether the question asks for a percentage ("yüzde kaçı", "what percent"), so that the answer
+    "%25" means 25; otherwise it asks for a ratio or a probability and "%25" means 25/100.
+
+    Only the asking part counts, from the first sentence with a question mark (or the last sentence) to
+    the end: "İndirim yüzdesi 20'dir. Fiyat kaç TL olur?" gives a percentage but does not ask for one.
+    """
+    sentences = _SENTENCE_END.split(question.strip())
+    start = next((i for i, sentence in enumerate(sentences) if "?" in sentence), len(sentences) - 1)
+    return _ASKS_PERCENT.search(" ".join(sentences[start:])) is not None
 
 
 def strip_wrappers(text: str) -> str:
@@ -111,6 +177,8 @@ def clean_latex(s: str) -> str:
 
 def number_readings(token: str) -> tuple[list[str], bool]:
     """Canonical decimal readings of a number token and whether they disagree.
+
+    An ambiguous token gives its Turkish reading first and its English reading second.
 
     >>> number_readings("3,5")
     (['3.5'], False)
@@ -205,9 +273,9 @@ def normalize_answer(text: str, answer_type: str | None = None) -> Normalized:
 
     percent = _PERCENT.match(s)
     if percent:
-        readings, ambiguous = number_readings(percent["a"] or percent["b"])
-        value = readings[0]
-        return Normalized([value, f"{value}/100"], ambiguous=True, notes=notes + ["yüzde"])
+        value = number_readings(percent["a"] or percent["b"])[0][0]
+        return Normalized([value, f"{value}/100"], ambiguous=True, notes=notes + ["yüzde"],
+                          readings={"yuzde": value, "oran": f"{value}/100"})
 
     for pattern, note in ((_NUMBER_WITH_UNIT, "birim kaldırıldı"), (_TURKISH_SUFFIX, "ek kaldırıldı")):
         match = pattern.match(s)
@@ -220,7 +288,8 @@ def normalize_answer(text: str, answer_type: str | None = None) -> Normalized:
         readings, ambiguous = number_readings(s)
         if ambiguous:
             notes.append("sayı biçimi belirsiz")
-        return Normalized(readings, ambiguous=ambiguous, notes=notes)
+            return Normalized(readings, ambiguous=True, notes=notes, readings={"tr": readings[0], "en": readings[1]})
+        return Normalized(readings, notes=notes)
 
     # Expressions: a comma followed by a digit inside a number is a Turkish decimal
     # only when the expression has no other commas (tuples, sets, intervals use them).

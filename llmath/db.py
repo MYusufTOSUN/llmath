@@ -87,6 +87,9 @@ class Verification(Base):
     detail: Mapped[str] = mapped_column(Text, default="")
     ambiguous_format: Mapped[bool] = mapped_column(Boolean, default=False)
     normalized: Mapped[str | None] = mapped_column(Text)
+    # What chose the reading of an ambiguous answer: cozum_kaniti | soru_dili | soru_ifadesi
+    number_rule: Mapped[str | None] = mapped_column(String(16))
+    reading_sensitive: Mapped[bool | None] = mapped_column(Boolean)   # the other reading changes the verdict
 
     response: Mapped[Response] = relationship(back_populates="verification")
 

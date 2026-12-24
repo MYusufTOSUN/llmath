@@ -39,7 +39,7 @@ from .prompts import PROMPT_VERSION, REFINE_VERSION, build_messages, consistency
 from .sandbox import TIMEOUT_MESSAGE, run_code, tidy_traceback
 from .service import get_or_create_run, model_status, record
 from .solver import SolveResult, program_answer
-from .verify import Verdict, verify
+from .verify import Verdict, solution_text, verify
 
 Chat = Callable[[list[dict[str, str]]], LLMResponse]
 Step = tuple[SolveResult, Verdict]
@@ -68,7 +68,9 @@ def refine_question(question: Question, cot: Response, pot: Response, call: Chat
     An LLMError from `call` propagates, so that nothing is stored for a half-done question.
     """
     def judged(result: SolveResult) -> Step:
-        return result, verify(question.gold, result.answer, question.answer_type)
+        solution = solution_text(result.response.text if result.response else None, result.exec_stdout)
+        return result, verify(question.gold, result.answer, question.answer_type, solution=solution,
+                              lang=question.lang, question=question.text)
 
     lang, steps = question.lang, []
     pot_answer, code = pot.extracted_answer, pot.code
