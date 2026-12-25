@@ -38,6 +38,8 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--max-length", type=int, default=1024)
+    parser.add_argument("--tight", action="store_true",
+                        help="8B için: kelime tablosu RAM'de durur, örnekler birer birer işlenir (toplu boy yine 8)")
     parser.add_argument("--max-steps", type=int, default=-1, help="deneme için")
     args = parser.parse_args()
 
@@ -46,7 +48,8 @@ def main() -> None:
     from transformers import Trainer, TrainingArguments
 
     model, tokenizer = FastLanguageModel.from_pretrained(args.base, max_seq_length=args.max_length,
-                                                         load_in_4bit=True, dtype=None)
+                                                         load_in_4bit=True, dtype=None,
+                                                         **({"device_map": {"": 0}, "offload_embedding": True} if args.tight else {}))
     model = FastLanguageModel.get_peft_model(
         model, r=args.rank, lora_alpha=args.rank, lora_dropout=0, bias="none", random_state=2026,
         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
@@ -78,8 +81,8 @@ def main() -> None:
     trainer = Trainer(
         model=model, train_dataset=rows, eval_dataset=held, data_collator=collate,
         args=TrainingArguments(
-            output_dir=args.out + "-ara", per_device_train_batch_size=2, per_device_eval_batch_size=1,
-            gradient_accumulation_steps=4, num_train_epochs=args.epochs, max_steps=args.max_steps,
+            output_dir=args.out + "-ara", per_device_train_batch_size=1 if args.tight else 2, per_device_eval_batch_size=1,
+            gradient_accumulation_steps=8 if args.tight else 4, num_train_epochs=args.epochs, max_steps=args.max_steps,
             learning_rate=args.lr, warmup_steps=10, lr_scheduler_type="cosine", weight_decay=0.01,
             optim="adamw_8bit", bf16=True, logging_steps=10, eval_strategy="steps", eval_steps=100,
             save_strategy="steps", save_steps=100, save_total_limit=1, report_to="none", seed=2026,

@@ -1,0 +1,15 @@
+{
+  "name": "LLMath 4B",
+  "sha256": "d713b4af4cafa565be531dc36d304084b8a57e4839f81f7e81f578faeabf27ea",
+  "bytes": 2497288480,
+  "parts": [
+    {
+      "url": "https://github.com/MYusufTOSUN/llmath/releases/download/model-1/llmath-4b.gguf.1",
+      "bytes": 1900000000
+    },
+    {
+      "url": "https://github.com/MYusufTOSUN/llmath/releases/download/model-1/llmath-4b.gguf.2",
+      "bytes": 597288480
+    }
+  ]
+}

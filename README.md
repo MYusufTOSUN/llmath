@@ -24,7 +24,7 @@ Python 3.12 gerekir. macOS ve Linux'ta 3.13 de olur.
 
 Uygulama http://127.0.0.1:8000 adresinde açılır. Kurulumdan sonra internet gerekmez.
 
-- **Gömülü model:** Türkçe matematik için eğittiğimiz küçük model kurulumla birlikte inecek. Eğitimi sürüyor; yayımlanana kadar uygulama kayıtlı çözümlerle açılır.
+- **Gömülü model:** Türkçe matematik için eğittiğimiz LLMath 4B kurulumla birlikte iner (2,5 GB). En az 8 GB bellek önerilir. İndirme kesilirse kurulumu yeniden çalıştırın, kaldığı yerden sürer.
 - **Modelsiz kurulum:** `kur.bat modelsiz` ya da `sh kur.sh modelsiz`. Kayıtlı çözümler, sonuçlar, alıştırma ve satır denetimi modelsiz de çalışır.
 - **Qwen3 8B ile (Windows):** `kur.bat arastirma`. Ollama ve yaklaşık 8 GB ekran kartı belleği gerekir.
 - **Telefondan (Windows):** `baslat.bat telefon`. Aynı Wi-Fi ağındaki telefon, ekrandaki QR kodla bağlanır.
@@ -54,6 +54,16 @@ Uygulamanın akışı, Qwen3 8B ile 300 Türkçe soruda:
 | "Şüpheli" dediği cevaplar | 13/20 (%65,0) |
 
 LLMath tek yöntemin 23 yanlışını düzeltti, 3 doğrusunu bozdu (McNemar, p < 0,001).
+
+Gömülü model, Qwen3 4B'nin bu projede eğitilmiş hâlidir. Aynı akışta eğitimden önce ve sonra:
+
+| | Eğitimden önce | Eğitimden sonra |
+| --- | --- | --- |
+| 300 Türkçe soru | 282 (%94,0) | 284 (%94,7) |
+| Ondalık sayılı 85 soru | 82 (%96,5) | 85 (%100) |
+| Ondalık sayılı 85 soru, yalnız adım adım | 65 (%76,5) | 78 (%91,8) |
+
+Yalnız son satırdaki fark istatistiksel olarak anlamlıdır (p = 0,007). Eğitim ondalık sayıların okunmasını düzeltti, genel doğruluğu belirgin biçimde değiştirmedi.
 
 Modellerin karşılaştırması, 300 Türkçe ve 200 İngilizce soruda:
 
