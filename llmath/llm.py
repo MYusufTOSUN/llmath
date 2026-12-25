@@ -88,6 +88,9 @@ def stream_chat(spec: ModelSpec, messages: list[dict[str, str]]) -> Iterator[tup
                     continue
                 last = json.loads(line)
                 if last.get("error"):
+                    if "repeat limit" in last["error"]:     # the model went round in circles: same as a cut answer
+                        last = {"done_reason": "length"}
+                        break
                     raise LLMError(f"Ollama hatası: {last['error']}")
                 message = last.get("message") or {}
                 if message.get("thinking"):

@@ -134,6 +134,7 @@ def main() -> int:
             Response.run_id == run.id, Response.model_key == spec.key, Response.strategy == SYSTEM)))
         todo = [i for i in dict.fromkeys(ids) if i not in have][: args.limit]
         print(f"{len(todo)} soru çözülecek ({len(have)} tanesi hazır)", flush=True)
+        skipped = in_a_row = 0
         for n, qid in enumerate(todo, start=1):
             question = session.get(Question, qid)
             try:
@@ -141,12 +142,18 @@ def main() -> int:
                                          deep=not args.no_deep)
             except LLMError as exc:
                 print(f"! {qid}: {exc}", file=sys.stderr, flush=True)
-                return 1
+                skipped, in_a_row = skipped + 1, in_a_row + 1
+                if in_a_row == 3:     # not one odd question: the model is not answering at all
+                    return 1
+                continue
+            in_a_row = 0
             status = store(session, run, question, spec.key, outcome)
             session.commit()
             print(f"[{n}/{len(todo)}] {qid} {outcome['label']} {status} {outcome['answer']} "
                   f"(anahtar {question.gold}) {outcome['seconds']} sn", flush=True)
-    return 0
+        if skipped:
+            print(f"{skipped} soru atlandı; aynı komut yalnız onları yeniden dener", flush=True)
+    return int(skipped > 0)
 
 
 if __name__ == "__main__":
