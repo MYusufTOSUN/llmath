@@ -64,6 +64,9 @@ MODELS: dict[str, ModelSpec] = {
         ModelSpec("qwen3-4b", "ollama", "qwen3-4b-q4", "Qwen3 4B (yerel)", "Alibaba", think=False),
         ModelSpec("llmath-4b", "ollama", "llmath-4b", "LLMath 4B (kendi eğittiğimiz)", "LLMath", think=False,
                   base="Alibaba"),
+        # the 4B trained once more with hard questions added (training/make_hard.py)
+        ModelSpec("llmath-4b-zor", "ollama", "llmath-4b-zor", "LLMath 4B, zor sorularla (kendi eğittiğimiz)", "LLMath",
+                  think=False, base="Alibaba"),
         ModelSpec("qwen3-1.7b", "ollama", "qwen3-1.7b-q4", "Qwen3 1.7B (yerel)", "Alibaba", think=False),
         ModelSpec("llmath-1.7b", "ollama", "llmath-1.7b", "LLMath 1.7B (kendi eğittiğimiz)", "LLMath", think=False,
                   base="Alibaba"),
