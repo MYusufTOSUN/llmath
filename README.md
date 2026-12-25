@@ -57,15 +57,24 @@ Uygulamanın akışı, Qwen3 8B ile 300 Türkçe soruda:
 
 LLMath tek yöntemin 23 yanlışını düzeltti, 3 doğrusunu bozdu (McNemar, p < 0,001).
 
-Gömülü model, Qwen3 4B'nin bu projede eğitilmiş hâlidir. Aynı akışta eğitimden önce ve sonra:
+Kazanç üç model boyunda da görülüyor (eğitilmemiş modeller, aynı 300 soru):
 
-| | Eğitimden önce | Eğitimden sonra |
+| | Tek yöntem | LLMath |
 | --- | --- | --- |
-| 300 Türkçe soru | 282 (%94,0) | 284 (%94,7) |
-| Ondalık sayılı 85 soru | 82 (%96,5) | 85 (%100) |
-| Ondalık sayılı 85 soru, yalnız adım adım | 65 (%76,5) | 78 (%91,8) |
+| Qwen3 1.7B | 187 (%62,3) | 235 (%78,3) |
+| Qwen3 4B | 262 (%87,3) | 282 (%94,0) |
+| Qwen3 8B | 268 (%89,3) | 288 (%96,0) |
 
-Yalnız son satırdaki fark istatistiksel olarak anlamlıdır (p = 0,007). Eğitim ondalık sayıların okunmasını düzeltti, genel doğruluğu belirgin biçimde değiştirmedi.
+Gömülü model, Qwen3 4B'nin bu projede eğitilmiş hâlidir. 4B bir kez de zor MATH soruları eklenerek eğitildi:
+
+| Doğru sayısı | Eğitimden önce | Gömülü model | Zor sorularla |
+| --- | --- | --- | --- |
+| 300 Türkçe soru, bütün akış | 282 | 284 | 283 |
+| Ondalık sayılı 85 soru, bütün akış | 82 | 85 | 84 |
+| Ondalık sayılı 85 soru, yalnız adım adım | 65 | 78 | 68 |
+| Sayıyı virgülden bölen program (85 soruda) | 23 | 0 | 0 |
+
+Eğitim, ondalık sayıyı bölme hatasını sıfırladı; bütün akışın doğruluğunu belirgin biçimde değiştirmedi. 1.7B'de de sonuç aynıdır, bu yüzden 8B eğitilmedi.
 
 Modellerin karşılaştırması, 300 Türkçe ve 200 İngilizce soruda:
 

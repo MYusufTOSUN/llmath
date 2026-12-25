@@ -119,6 +119,8 @@ table{border-collapse:collapse;width:100%;font-size:15px}
 th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-weight:600}
 td.c,th.c{text-align:center}
+.trained{margin-top:18px;font-variant-numeric:tabular-nums}.trained td:first-child{min-width:200px}.trained td.v,.trained thead th:not([rowspan]){text-align:center}
+.trained th[colspan],.trained td:nth-child(4),.trained tr+tr th:nth-child(3){border-left:1px solid var(--line)}
 .cell{width:100%;min-width:62px;min-height:44px;border:1.5px solid transparent;border-radius:6px;background:var(--wash);cursor:pointer;font-weight:600;font-size:15px;padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
 .cell.good{color:var(--ok)}.cell.bad{background:#fde7e6;color:#a81f1c}
 .cell[aria-pressed=true]{border-color:var(--ink)}

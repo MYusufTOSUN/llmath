@@ -27,7 +27,7 @@ from llmath.service import recheck  # noqa: E402
 from llmath.taxonomy import ERROR_TYPES, UNDETERMINED, read_label, run_status  # noqa: E402
 from llmath.solver import program_answer  # noqa: E402
 from llmath.verify import Verdict, verify  # noqa: E402
-from scripts.compare_training import PAIRS, before_after, load, share as counted  # noqa: E402
+from scripts.compare_training import PAIRS, hard, is_number_item, load, share as counted  # noqa: E402
 
 OUT = ROOT / "web" / "data"
 NAMES = {"gemini-flash-lite": "Gemini 3.5 Flash-Lite", "qwen3-8b-think": "Qwen3 8B (düşünen)", "qwen3-8b": "Qwen3 8B",
@@ -173,32 +173,57 @@ def traps(session, count: int = 8) -> list[dict]:
     return sorted(chosen, key=lambda t: not t["on"]["ok"])[:count]     # what the guard does not solve comes last
 
 
+def stages(session, runs: tuple[str, ...], model: str) -> dict[str, dict[str, bool]]:
+    """Stage of the pipeline → question → right or wrong, for one model."""
+    out = defaultdict(dict)
+    for (stage, qid), row in load(session, runs, model).items():
+        out[stage][qid] = row[1]
+    return out
+
+
 def own_model(session) -> dict | None:
-    """Our trained models against the same models before training, on the same Turkish questions."""
-    parts, groups = {"cot": "300 Türkçe soru, adım adım", "pot": "300 Türkçe soru, program", "number": "85 sayı sorusu, program",
-                     "number named": "85 sayı sorusu, program, adlar onarılmış"}, []
-    for pair in PAIRS:
-        result, name = before_after(session, pair), f"Qwen3 {pair.label}"
-        for key, n in (("cot", 300), ("pot", 300), ("number", 85), ("number named", 85)):
-            if key in result and result[key]["after"]["n"] >= n - 3:     # a half-finished measurement is not shown
-                g = result[key]
-                groups.append({"name": f"{name}: {parts[key]}", "before": g["before"], "after": g["after"],
-                               "won": g["won"], "lost": g["lost"], "p": g["p"]})
-        for i, (n, title) in enumerate(((300, "300 Türkçe soru"), (85, "85 sayı sorusu"))):
-            old, new = ({qid: row[1] for (strategy, qid), row in load(session, pair.flow_runs(model)[i], model).items()
-                         if strategy == "sistem"} for model in (pair.before, pair.after))
-            if len(old.keys() & new.keys()) == n:
-                a, b = ([side[qid] for qid in sorted(new)] for side in (old, new))
-                worse, better, p = mcnemar_exact(a, b)
-                groups.append({"name": f"{name}: {title}, LLMath'in bütün akışı", "before": counted(a), "after": counted(b),
-                               "won": better, "lost": worse, "p": round(p, 4)})
-    return groups and {"title": "Kendi eğittiğimiz modeller",
-                       "text": "Küçük modelleri, cevap anahtarıyla doğrulanmış Türkçe çözümlerle eğittik. Ölçümdeki sorular eğitimde "
-                               "kullanılmadı. Çubuklar aynı modelin aynı sorulardaki eğitimden önceki ve sonraki doğruluğunu gösterir. "
-                               "Eğitilen modeller programdaki değişkene sorudaki kişinin adını veriyor; Elif adı Python'da ayrılmış "
-                               "bir sözcük olduğu için o programlar çalışmıyor. \"Adlar onarılmış\" satırı, uygulamadaki otomatik ad "
-                               "düzeltmesinden sonraki sonuçtur.",
-                       "groups": groups} or None
+    """What the pipeline adds to each model size, and what training adds to the two small ones."""
+    main, number = ({p.before: stages(session, p.flow_runs(p.before)[i], p.before) for p in PAIRS if p.before.startswith("qwen3")}
+                    for i in (0, 1))
+    trained = [p for p in PAIRS if p.after != "llmath-8b"]
+    for p in trained:
+        for i, side in enumerate((main, number)):
+            side[p.after] = stages(session, p.flow_runs(p.after)[i], p.after)
+    if any(len(side[m].get("sistem", {})) != n for side, n in ((main, 300), (number, 85)) for m in side if m in main):
+        return None                                                          # a half-finished measurement is not shown
+    split = {}
+    for p in trained:
+        for model, runs in ((p.before, p.old_runs), (p.after, ("egitim-1",))):
+            split[model] = {qid: bool(split_numbers(q.text, r.code)) for (strategy, qid), (r, _, q) in load(session, runs, model).items()
+                            if strategy == "pot" and is_number_item(q)}
+    held = {m: hard(m) for m in split}
+    def measure(name: str, sides: dict, less: bool = False) -> dict:
+        cells = []
+        for model in COLUMNS:
+            values, first = sides[model], sides[COLUMNS[model]]
+            ids = sorted(values.keys() & first.keys())
+            p = mcnemar_exact([first[i] for i in ids], [values[i] for i in ids])[2] if model != COLUMNS[model] else None
+            cells.append({**counted([values[i] for i in ids]), "p": p and round(p, 4)})
+        return {"name": name, "cells": cells, "less": less}
+    COLUMNS = {m: ("qwen3-1.7b" if "1.7b" in m else "qwen3-4b")
+               for m in ("qwen3-1.7b", "llmath-1.7b", "qwen3-4b", "llmath-4b", "llmath-4b-zor")}
+    def stage(side: dict, name: str) -> dict:
+        return {m: side[m][name] for m in COLUMNS}
+    def held_out(strategy: str) -> dict:
+        return {m: {i: r[strategy] for i, r in held[m].items()} for m in COLUMNS}
+    sizes = []
+    for label, model in (("1.7B", "qwen3-1.7b"), ("4B", "qwen3-4b"), ("8B", "qwen3-8b")):
+        ids = sorted(main[model]["sistem"])
+        one, all_ = ([main[model][k][i] for i in ids] for k in ("cot", "sistem"))
+        sizes.append({"name": f"Qwen3 {label}", "one": counted(one), "system": counted(all_), "p": round(mcnemar_exact(one, all_)[2], 4)})
+    return {"sizes": sizes, "rows": [
+        measure("300 soru, LLMath'in bütün akışı", stage(main, "sistem")),
+        measure("300 soru, yalnız adım adım", stage(main, "cot")),
+        measure("Ondalık sayılı 85 soru, bütün akış", stage(number, "sistem")),
+        measure("Ondalık sayılı 85 soru, yalnız adım adım", stage(number, "cot")),
+        measure("Ayrılan 165 zor soru, adım adım", held_out("cot")),
+        measure("Ayrılan 165 zor soru, program", held_out("pot")),
+        measure("Sayıyı virgülden bölen program (85 soruda)", split, less=True)]}
 
 
 def answers(rows, per_set: int = 14) -> dict:
