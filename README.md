@@ -13,21 +13,23 @@ Etiket, yöntemlerin ne kadar uyuştuğunu gösterir. Cevabın kesin doğru oldu
 
 ## Kurulum
 
-Python 3.12 gerekir. macOS ve Linux'ta 3.13 de olur.
+Python 3.12 ya da 3.13 gerekir. Windows'ta yoksa: `winget install --id Python.Python.3.12 --scope user`
 
 | | Windows | macOS ve Linux |
 | --- | --- | --- |
 | İndirme | `git clone https://github.com/MYusufTOSUN/llmath.git` | aynı |
-| Kurulum | `kur.bat` | `sh kur.sh` |
-| Başlatma | `baslat.bat` | `sh baslat.sh` |
+| Kurulum | `.\kur.bat` | `sh kur.sh` |
+| Başlatma | `.\baslat.bat` | `sh baslat.sh` |
 | Durdurma | "LLMath" penceresini kapatın | `Ctrl+C` |
+
+Komutlar proje klasöründe çalıştırılır (`cd llmath`). Git yoksa GitHub sayfasındaki **Code → Download ZIP** ile indirip klasöre çıkarın. Windows'ta `kur.bat` ve `baslat.bat` dosyalarına çift tıklamak da yeterlidir. Windows "bilinmeyen yayımcı" uyarısı verirse **Ek bilgi → Yine de çalıştır** deyin.
 
 Uygulama http://127.0.0.1:8000 adresinde açılır. Kurulumdan sonra internet gerekmez.
 
 - **Gömülü model:** Türkçe matematik için eğittiğimiz LLMath 4B kurulumla birlikte iner (2,5 GB). En az 8 GB bellek önerilir. İndirme kesilirse kurulumu yeniden çalıştırın, kaldığı yerden sürer.
-- **Modelsiz kurulum:** `kur.bat modelsiz` ya da `sh kur.sh modelsiz`. Kayıtlı çözümler, sonuçlar, alıştırma ve satır denetimi modelsiz de çalışır.
-- **Qwen3 8B ile (Windows):** `kur.bat arastirma`. Ollama ve yaklaşık 8 GB ekran kartı belleği gerekir.
-- **Telefondan (Windows):** `baslat.bat telefon`. Aynı Wi-Fi ağındaki telefon, ekrandaki QR kodla bağlanır.
+- **Modelsiz kurulum:** `.\kur.bat modelsiz` ya da `sh kur.sh modelsiz`. Kayıtlı çözümler, sonuçlar, alıştırma ve satır denetimi modelsiz de çalışır.
+- **Qwen3 8B ile (Windows):** `.\kur.bat arastirma`. Ollama ve yaklaşık 8 GB ekran kartı belleği gerekir.
+- **Telefondan (Windows):** `.\baslat.bat telefon`. Aynı Wi-Fi ağındaki telefon, ekrandaki QR kodla bağlanır.
 
 Kurulum, temiz macOS, Windows ve Linux makinelerinde her değişiklikten sonra kendiliğinden denenir ([kurulum.yml](.github/workflows/kurulum.yml)). Intel işlemcili Mac'lerde canlı çözüm çalışmaz; uygulama kayıtlı çözümlerle açılır.
 

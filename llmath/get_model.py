@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import sys
@@ -40,6 +41,7 @@ RUNTIMES = {           # (system, processor) -> official build and its SHA-256
                            "d8d87879ea308f4f3e6bfcd2ed2b913e39da20d1da890958607be6aa51494580"),
 }
 RUNTIME_URL = f"https://github.com/ggml-org/llama.cpp/releases/download/{BUILD}/"
+WINDOWS_LIBRARIES = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 MODEL_CARD = Path(__file__).with_name("model.json")      # {"parts": [{"url", "bytes"}], "sha256"} of the published model
 TEST = [{"role": "user", "content": "Bir kalem 12 lira. 7 kalem kaç liradır? Yalnız sonucu yaz."}]
 
@@ -102,6 +104,26 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
+def add_windows_libraries(target: Path, always: bool = False) -> list[str]:
+    """llama.cpp needs Microsoft's C++ runtime, which a fresh Windows may lack; the installer package of the same
+    files (msvc-runtime) came with the app, so they are put next to the engine without administrator rights."""
+    if sys.platform != "win32" or platform.machine() != "AMD64":
+        return []
+    system = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    if not always and all((system / name).exists() for name in WINDOWS_LIBRARIES):
+        return []
+    added = []
+    for name in WINDOWS_LIBRARIES:
+        places = [Path(sys.prefix) / "Scripts", Path(sys.prefix), *map(Path, sys.path)]
+        source = next((p / name for p in places if (p / name).is_file()), None)
+        if source is None:
+            print(f"  {name} bulunamadı; motor açılmazsa: winget install Microsoft.VCRedist.2015+.x64", flush=True)
+            continue
+        shutil.copy2(source, target / name)
+        added.append(name)
+    return added
+
+
 def get_runtime() -> None:
     machine = (platform.system(), platform.machine())
     if engine.server_path() is not None:
@@ -150,6 +172,7 @@ def main() -> None:
     if not args.dene:
         print("[1/2] Çalıştırıcı (llama.cpp) ve model", flush=True)
         get_runtime()
+        add_windows_libraries(engine.server_path().parent)
         target = engine.model_path(MODELS["llmath"])
         if args.gguf:
             shutil.copy2(args.gguf, target)

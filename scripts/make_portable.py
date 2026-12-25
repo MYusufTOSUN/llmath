@@ -19,6 +19,10 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from llmath.get_model import add_windows_libraries  # noqa: E402
+
 PYTHON_URL = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
 APP_PORT = 8321   # not the usual one, so an installed LLMath is not disturbed
 SKIP = shutil.ignore_patterns("__pycache__", "*.pyc")
@@ -91,6 +95,7 @@ def main() -> None:
     if (ROOT / "runtime" / "llmath.gguf").exists():
         # the speed test's result belongs to this computer, so it is left out; "auto" is the default
         shutil.copytree(ROOT / "runtime", out / "uygulama" / "runtime", ignore=shutil.ignore_patterns("ayar.json", "*.log"))
+        add_windows_libraries(out / "uygulama" / "runtime" / "llama", always=True)     # the other computer may lack them
     else:
         print("Model yok: önce python -m llmath.get_model çalıştırın. Paket yalnız kayıtlı çözümlerle açılır.")
     size = sum(p.stat().st_size for p in out.rglob("*") if p.is_file()) / 1e9

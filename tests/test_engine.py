@@ -119,3 +119,19 @@ def test_published_parts_make_the_same_model_again(tmp_path):
     paths, sha256 = split(source, tmp_path / "yayin", 1000)
     assert [p.name for p in paths] == ["m.gguf.1", "m.gguf.2", "m.gguf.3"]
     assert b"".join(p.read_bytes() for p in paths) == source.read_bytes() and sha256 == get_model.digest(source)
+
+
+@pytest.mark.skipif(get_model.sys.platform != "win32", reason="yalnız Windows")
+def test_microsoft_runtime_is_added_only_where_it_is_missing(monkeypatch, tmp_path):
+    places, target, system = tmp_path / "venv", tmp_path / "motor", tmp_path / "Windows" / "System32"
+    for folder in (places / "Scripts", target, system):
+        folder.mkdir(parents=True)
+    for name in get_model.WINDOWS_LIBRARIES:
+        (places / "Scripts" / name).write_text("yeni")
+        (system / name).write_text("var")
+    monkeypatch.setattr(get_model.sys, "prefix", str(places))
+    monkeypatch.setenv("SystemRoot", str(system.parent))
+    assert get_model.add_windows_libraries(target) == []
+    (system / "msvcp140.dll").unlink()
+    assert get_model.add_windows_libraries(target) == list(get_model.WINDOWS_LIBRARIES)
+    assert (target / "msvcp140.dll").read_text() == "yeni"
