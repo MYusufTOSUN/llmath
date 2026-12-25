@@ -27,6 +27,7 @@ Komutlar proje klasöründe çalıştırılır (`cd llmath`). Git yoksa GitHub s
 Uygulama http://127.0.0.1:8000 adresinde açılır. Kurulumdan sonra internet gerekmez.
 
 - **Gömülü model:** Türkçe matematik için eğittiğimiz LLMath 4B kurulumla birlikte iner (2,5 GB). En az 8 GB bellek önerilir. İndirme kesilirse kurulumu yeniden çalıştırın, kaldığı yerden sürer.
+- **Ekran kartı olmayan bilgisayar:** Çalışır, ama iki yöntem uyuşmadığında başlayan derin düşünme birkaç dakika sürebilir. Çöz sayfasındaki **Derin düşünme** düğmesiyle kapatılabilir.
 - **Modelsiz kurulum:** `.\kur.bat modelsiz` ya da `sh kur.sh modelsiz`. Kayıtlı çözümler, sonuçlar, alıştırma ve satır denetimi modelsiz de çalışır.
 - **Qwen3 8B ile (Windows):** `.\kur.bat arastirma`. Ollama ve yaklaşık 8 GB ekran kartı belleği gerekir.
 - **Telefondan (Windows):** `.\baslat.bat telefon`. Aynı Wi-Fi ağındaki telefon, ekrandaki QR kodla bağlanır.

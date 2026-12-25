@@ -20,6 +20,7 @@ def test_app_and_its_files_are_served_without_hiding_the_api(client):
     assert "LLMath" in client.get("/").text
     assert client.get("/app.js").status_code == 200
     assert client.get("/health").json()["ok"] is True
+    assert {client.get(p).headers["cache-control"] for p in ("/", "/app.js", "/data/results.json")} == {"no-cache"}
 
 
 def test_status_without_a_model_is_not_live(client, monkeypatch):

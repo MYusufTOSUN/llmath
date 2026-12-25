@@ -129,7 +129,7 @@ async function run(question, recorded, still = false) {
     else if (e.type === "stage") {
       $("notice").hidden = true;
       if (e.stage === "guard") state.guard = ["done", !e.on ? "koruma kapalı" : e.changes.length ? e.changes.map((c) => `${c.before} → ${c.after}`).slice(0, 3).join(", ") : "düzeltme gerekmedi"];
-      else if (e.state === "start") { state[e.stage] = ["now"]; if (e.stage === "deep") $("deep-box").hidden = false; $(e.stage).innerHTML = ""; $(e.stage).classList.add("cursor"); }
+      else if (e.state === "start") { state[e.stage] = ["now"]; if (e.stage === "deep") $("deep-box").hidden = false; $(e.stage).innerHTML = e.stage === "deep" ? '<p class="small">İki yöntem uyuşmadı, model soruyu düşünerek yeniden çözüyor. Ekran kartı olmayan bilgisayarda birkaç dakika sürebilir.</p>' : ""; $(e.stage).classList.add("cursor"); }
       else if (e.stage === "check") state.check = [e.wrong ? "warn" : "done", e.checks.length ? (e.wrong ? `${e.wrong} hesap tutmadı` : `${e.checks.length} hesap doğru`) : "denetlenecek işlem yok"];
       else {
         state[e.stage] = [e.answer == null ? "warn" : "done", seconds(e.seconds)];
@@ -148,7 +148,7 @@ async function run(question, recorded, still = false) {
   $("work").scrollIntoView({ behavior: "smooth", block: "start" });
   try {
     if (recorded) await replay(recorded.events, handle);
-    else await stream("app/solve", { text: question, guard: $("guard").checked, model: $("model").value || null }, handle);
+    else await stream("app/solve", { text: question, guard: $("guard").checked, deep: $("think").checked, model: $("model").value || null }, handle);
   } catch (err) {
     for (const p of Object.values(paint)) p.end();
     note(err.name === "AbortError" ? "Çözüm durduruldu." : `Çözüm tamamlanamadı: ${err.message}`);

@@ -45,7 +45,10 @@ app = FastAPI(title="LLMath API", version=__version__, lifespan=lifespan)
 async def only_the_app_for_visitors(request: Request, call_next):
     if not visitor_may_open(request.client.host if request.client else None, request.url.path):
         return JSONResponse({"detail": "Bu sayfa yalnız LLMath'in çalıştığı bilgisayardan açılır."}, 403)
-    return await call_next(request)
+    response = await call_next(request)
+    # the browser asks each time whether its copy is current; an updated page never runs with an old script
+    response.headers.setdefault("Cache-Control", "no-cache")
+    return response
 
 
 class SolveRequest(BaseModel):

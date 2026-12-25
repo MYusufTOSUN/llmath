@@ -28,6 +28,7 @@ START_SECONDS = 180          # a slow disk needs time for the first read
 _lock = threading.Lock()
 _process: subprocess.Popen | None = None
 _url = _model = ""
+_job = None                  # Windows job object that holds the server
 
 
 class EngineError(RuntimeError):
@@ -94,6 +95,30 @@ def split_thinking(pieces: Iterator[str]) -> Iterator[tuple[str, str]]:
         yield "thinking" if kind == "thinking" else "text", held
 
 
+def end_with_app(process: subprocess.Popen) -> None:
+    """Windows: the server ends with this process even when it is killed, instead of keeping the card's memory."""
+    global _job
+    if sys.platform != "win32":
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class Limits(ctypes.Structure):          # JOBOBJECT_EXTENDED_LIMIT_INFORMATION; only LimitFlags is used
+        _fields_ = [("times", ctypes.c_int64 * 2), ("LimitFlags", wintypes.DWORD), ("sizes", ctypes.c_size_t * 2),
+                    ("ActiveProcessLimit", wintypes.DWORD), ("Affinity", ctypes.c_size_t), ("classes", wintypes.DWORD * 2),
+                    ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    if _job is None:
+        _job = kernel.CreateJobObjectW(None, None)
+        limits = Limits(LimitFlags=0x2000)                      # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        kernel.SetInformationJobObject(_job, 9, ctypes.byref(limits), ctypes.sizeof(limits))
+    kernel.AssignProcessToJobObject(_job, int(process._handle))
+
+
 def stop() -> None:
     global _process
     if _process is not None and _process.poll() is None:
@@ -131,6 +156,7 @@ def start(spec: ModelSpec, device: str | None = None) -> str:
             command += ["--device", "none", "-ngl", "0"]
         with open(RUNTIME / "motor.log", "w", encoding="utf-8") as log:
             _process = subprocess.Popen(command, cwd=server.parent, stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+        end_with_app(_process)
         _url, _model = f"http://127.0.0.1:{port}", spec.model
         deadline = time.monotonic() + START_SECONDS
         while time.monotonic() < deadline:

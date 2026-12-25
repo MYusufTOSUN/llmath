@@ -1,6 +1,8 @@
 import hashlib
 import json
+import subprocess
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -135,3 +137,20 @@ def test_microsoft_runtime_is_added_only_where_it_is_missing(monkeypatch, tmp_pa
     (system / "msvcp140.dll").unlink()
     assert get_model.add_windows_libraries(target) == list(get_model.WINDOWS_LIBRARIES)
     assert (target / "msvcp140.dll").read_text() == "yeni"
+
+
+@pytest.mark.skipif(engine.sys.platform != "win32", reason="yalnız Windows")
+def test_server_ends_when_the_app_is_killed():
+    code = ("import subprocess, sys, time; from llmath import engine; "
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            "engine.end_with_app(p); print(p.pid, flush=True); time.sleep(60)")
+    app = subprocess.Popen([engine.sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+    child = int(app.stdout.readline())
+    app.kill()                                   # no clean-up code runs, as when the window is closed by force
+    app.wait(10)
+    for _ in range(50):
+        found = subprocess.run(["tasklist", "/fi", f"PID eq {child}"], capture_output=True, text=True).stdout
+        if str(child) not in found:
+            return
+        time.sleep(0.1)
+    pytest.fail("çalıştırıcı arkada açık kaldı")

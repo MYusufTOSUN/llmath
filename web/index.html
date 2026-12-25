@@ -29,6 +29,7 @@
       <textarea id="question" rows="4" maxlength="4000" placeholder="Örneğin: 2,5 kg elma 86,25 TL tutuyor. 4 kg elma kaç TL eder?"></textarea>
       <div class="row">
         <label class="switch"><input type="checkbox" id="guard" checked><span></span>Sayı koruması</label>
+        <label class="switch" title="İki yöntem uyuşmazsa model soruyu bir kez de düşünerek çözer. Ekran kartı olmayan bilgisayarda birkaç dakika sürebilir."><input type="checkbox" id="think" checked><span></span>Derin düşünme</label>
         <select id="model" aria-label="Model"></select>
         <button class="go" id="solve">Çöz</button>
       </div>
