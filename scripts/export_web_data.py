@@ -27,7 +27,7 @@ from llmath.service import recheck  # noqa: E402
 from llmath.taxonomy import ERROR_TYPES, UNDETERMINED, read_label, run_status  # noqa: E402
 from llmath.solver import program_answer  # noqa: E402
 from llmath.verify import Verdict, verify  # noqa: E402
-from scripts.compare_training import SIZES, before_after, load, share as counted  # noqa: E402
+from scripts.compare_training import PAIRS, before_after, load, share as counted  # noqa: E402
 
 OUT = ROOT / "web" / "data"
 NAMES = {"gemini-flash-lite": "Gemini 3.5 Flash-Lite", "qwen3-8b-think": "Qwen3 8B (düşünen)", "qwen3-8b": "Qwen3 8B",
@@ -177,20 +177,20 @@ def own_model(session) -> dict | None:
     """Our trained models against the same models before training, on the same Turkish questions."""
     parts, groups = {"cot": "300 Türkçe soru, adım adım", "pot": "300 Türkçe soru, program", "number": "85 sayı sorusu, program",
                      "number named": "85 sayı sorusu, program, adlar onarılmış"}, []
-    for size, label in SIZES.items():
-        result = before_after(session, size)
+    for pair in PAIRS:
+        result, name = before_after(session, pair), f"Qwen3 {pair.label}"
         for key, n in (("cot", 300), ("pot", 300), ("number", 85), ("number named", 85)):
             if key in result and result[key]["after"]["n"] >= n - 3:     # a half-finished measurement is not shown
                 g = result[key]
-                groups.append({"name": f"Qwen3 {label}: {parts[key]}", "before": g["before"], "after": g["after"],
+                groups.append({"name": f"{name}: {parts[key]}", "before": g["before"], "after": g["after"],
                                "won": g["won"], "lost": g["lost"], "p": g["p"]})
-        for run, n, title in ((f"sistem-{size}", 300, "300 Türkçe soru"), (f"sistem-sayi-{size}", 85, "85 sayı sorusu")):
-            old, new = ({qid: row[1] for (strategy, qid), row in load(session, (run,), model).items() if strategy == "sistem"}
-                        for model in (f"qwen3-{size}", f"llmath-{size}"))
+        for i, (n, title) in enumerate(((300, "300 Türkçe soru"), (85, "85 sayı sorusu"))):
+            old, new = ({qid: row[1] for (strategy, qid), row in load(session, pair.flow_runs(model)[i], model).items()
+                         if strategy == "sistem"} for model in (pair.before, pair.after))
             if len(old.keys() & new.keys()) == n:
                 a, b = ([side[qid] for qid in sorted(new)] for side in (old, new))
                 worse, better, p = mcnemar_exact(a, b)
-                groups.append({"name": f"Qwen3 {label}: {title}, LLMath'in bütün akışı", "before": counted(a), "after": counted(b),
+                groups.append({"name": f"{name}: {title}, LLMath'in bütün akışı", "before": counted(a), "after": counted(b),
                                "won": better, "lost": worse, "p": round(p, 4)})
     return groups and {"title": "Kendi eğittiğimiz modeller",
                        "text": "Küçük modelleri, cevap anahtarıyla doğrulanmış Türkçe çözümlerle eğittik. Ölçümdeki sorular eğitimde "

@@ -1,6 +1,8 @@
 """What the training changed: each small model before and after it, and the whole pipeline with the trained one.
 
-Reads the runs egitim-1 (single answers) and sistem-<size>, sistem-sayi-<size> (the pipeline). The thinking stage
+Reads the runs egitim-1 (single answers) and sistem-<size>, sistem-sayi-<size> (the pipeline), and the hard
+questions kept out of the training (outputs/egitim/zor-olcum-<model>.jsonl). The 4B was trained a second time with
+hard questions added; that row compares it with the first training. The thinking stage
 can be switched off afterwards from the stored answers, because it only runs after the two methods disagreed.
 
 The rows "adlar onarılmış" run the stored programs again after guard.repair_names, for both models: the trained
@@ -17,6 +19,7 @@ import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -31,8 +34,31 @@ from llmath.service import recheck  # noqa: E402
 from llmath.solver import program_answer  # noqa: E402
 from llmath.verify import verify  # noqa: E402
 
-SIZES = {"0.6b": "0.6B", "1.7b": "1.7B", "4b": "4B", "8b": "8B"}
-OLD_8B = {"main": "main-2", "number": ("numfmt-1", "numfmt-kumas-1")}     # the 8B model was measured before
+OLD_8B = ("main-2", "numfmt-1", "numfmt-kumas-1")     # the untrained 8B model was measured before, in these runs
+HARD = ROOT / "outputs" / "egitim"
+
+
+class Pair(NamedTuple):
+    """Two models to compare on the same questions, and the pipeline runs that hold them."""
+    label: str
+    before: str
+    after: str
+    size: str
+    versions: tuple[str, str] = ("eğitilmemiş", "eğitilmiş")
+
+    @property
+    def old_runs(self) -> tuple[str, ...]:
+        return OLD_8B if self.before == "qwen3-8b" else ("egitim-1",)
+
+    def flow_runs(self, model: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+        if model == "qwen3-8b":
+            return ("sistem-1",), ("sistem-sayi-1", "sistem-sayi-2")
+        return (f"sistem-{self.size}",), (f"sistem-sayi-{self.size}",)
+
+
+PAIRS = [Pair("1.7B", "qwen3-1.7b", "llmath-1.7b", "1.7b"), Pair("4B", "qwen3-4b", "llmath-4b", "4b"),
+         Pair("4B, zor sorularla ikinci eğitim", "llmath-4b", "llmath-4b-zor", "4b", ("ilk eğitim", "ikinci eğitim")),
+         Pair("8B", "qwen3-8b", "llmath-8b", "8b")]
 
 
 def share(values: list[bool]) -> dict:
@@ -70,10 +96,9 @@ def named(rows: dict) -> dict:
     return right
 
 
-def before_after(session, size: str) -> dict:
-    """Paired comparison on the questions that both the untrained and the trained model answered."""
-    old_runs = ("egitim-1",) if size != "8b" else (OLD_8B["main"], *OLD_8B["number"])
-    old, new = load(session, old_runs, f"qwen3-{size}"), load(session, ("egitim-1",), f"llmath-{size}")
+def before_after(session, pair: Pair) -> dict:
+    """Paired comparison on the questions that both models answered."""
+    old, new = load(session, pair.old_runs, pair.before), load(session, ("egitim-1",), pair.after)
     groups = defaultdict(lambda: ([], []))
     old_named, new_named = named(old), named(new)
     for key in sorted(old.keys() & new.keys()):
@@ -97,10 +122,28 @@ def before_after(session, size: str) -> dict:
     return out
 
 
-def flow(session, run: str, model: str) -> dict | None:
+def hard(model: str) -> dict[str, dict]:
+    """Right or wrong on the hard questions kept out of the training: question → {"cot": …, "pot": …}."""
+    path = HARD / f"zor-olcum-{model}.jsonl"
+    if not path.exists():
+        return {}
+    return {r["id"]: r for r in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
+
+
+def hard_rows(pair: Pair) -> dict[str, dict]:
+    old, new = hard(pair.before), hard(pair.after)
+    ids, out = sorted(old.keys() & new.keys()), {}
+    for strategy in ("cot", "pot") if ids else ():
+        a, b = ([side[i][strategy] for i in ids] for side in (old, new))
+        lost, won, p = mcnemar_exact(a, b)
+        out[strategy] = {"before": share(a), "after": share(b), "won": won, "lost": lost, "p": round(p, 4)}
+    return out
+
+
+def flow(session, runs: tuple[str, ...], model: str) -> dict | None:
     """The pipeline's run: its result as stored, and with the thinking stage switched off."""
     by_question = defaultdict(dict)
-    for (strategy, qid), row in load(session, (run,), model).items():
+    for (strategy, qid), row in load(session, runs, model).items():
         by_question[qid][strategy] = row
     items = [v for v in by_question.values() if "sistem" in v]
     if not items:
@@ -131,17 +174,21 @@ def tables(session) -> str:
     lines = ["# Eğitimden önce ve sonra", "", "| Model | Ölçüm | Önce | Sonra | Düzelen / bozulan | p |", "| --- |" + " --- |" * 5]
     flows = ["", "# Bütün akış", "", "| Model | Sorular | Adım adım | Program | Derin düşünme | LLMath | Güvenilir dediği | Şüpheli dediği | Ort. süre |",
              "| --- |" + " --- |" * 8]
-    for size, label in SIZES.items():
-        for name, g in sorted(before_after(session, size).items()):
-            lines.append(f"| {label} | {names.get(name, name)} | {show(g['before'])} | {show(g['after'])} | {g['won']} / {g['lost']} | {g['p']} |")
-        for run, title in ((f"sistem-{size}", "300 Türkçe soru"), (f"sistem-sayi-{size}", "85 sayı sorusu")):
-            for model, version in ((f"qwen3-{size}", "eğitilmemiş"), (f"llmath-{size}", "eğitilmiş")):
-                f = flow(session, run, model)
+    shown = set()
+    for pair in PAIRS:
+        rows = [(names.get(name, name), g) for name, g in sorted(before_after(session, pair).items())]
+        rows += [(f"Ayrılan zor sorular, {names[name].lower()}", g) for name, g in hard_rows(pair).items()]
+        for name, g in rows:
+            lines.append(f"| {pair.label} | {name} | {show(g['before'])} | {show(g['after'])} | {g['won']} / {g['lost']} | {g['p']} |")
+        for i, title in enumerate(("300 Türkçe soru", "85 sayı sorusu")):
+            for model, version in zip((pair.before, pair.after), pair.versions):
+                f = None if (model, title) in shown else flow(session, pair.flow_runs(model)[i], model)
                 if f is None:
                     continue
+                shown.add((model, title))
                 for key, deep in (("with_deep", f"açık ({f['deep_used']} soruda)"), ("without_deep", "kapalı")):
                     x = f[key]
-                    flows.append(f"| {label} {version} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
+                    flows.append(f"| {pair.size.upper()} {version} | {title} | {show(f['cot'])} | {show(f['pot'])} | {deep} | {show(x['all'])} | {show(x['trusted'])} | {show(x['doubtful'])} | {x['seconds']} sn |")
     return "\n".join(lines + flows) + "\n"
 
 
