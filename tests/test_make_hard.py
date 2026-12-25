@@ -2,7 +2,7 @@
 
 import pytest
 
-from training.make_hard import translation_problem
+from training.make_hard import only_prints, translation_problem
 
 
 @pytest.mark.parametrize("source, target", [
@@ -31,3 +31,9 @@ def test_harmless_differences_pass(source, target):
 ])
 def test_changed_meaning_is_rejected(source, target, problem):
     assert translation_problem(source, target) == problem
+
+
+def test_programs_that_only_print_a_number_are_found():
+    assert only_prints("```python\nx = 1  # y = 5\nprint(5)\n```")
+    assert not only_prints("```python\nx = 2 + 3\nprint(x)\n```")
+    assert not only_prints("```python\nprint(2 * 3)\n```")

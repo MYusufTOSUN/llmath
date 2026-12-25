@@ -307,10 +307,16 @@ def measure(record: Path, model: str, name: str, slots: int, context: int) -> No
     print(name, len(result), "soru; adım adım", sum(r["cot"] for r in result), "program", sum(r["pot"] for r in result), flush=True)
 
 
+def only_prints(code: str) -> bool:
+    """Program hesap yapmadan bilinen bir sayıyı mı yazdırıyor? (tahmini öğretmesin diye eğitime girmez)"""
+    prints = re.findall(r"(?m)^[ \t]*print\((.*)\)[ \t]*(?:#.*)?$", code)
+    return bool(prints) and all(re.fullmatch(r"""\s*["']?-?[\d./]+["']?\s*""", p) for p in prints)
+
+
 def build(record: Path) -> None:
     rows = [r for r in read(record) if not translation_problem(r["source"], r["text"])]
     for strategy in ("cot", "pot"):
-        kept = [r for r in rows if r[strategy]]
+        kept = [r for r in rows if r[strategy] and not (strategy == "pot" and only_prints(r["pot"]))]
         write(OUT / f"zor-{strategy}.jsonl", [example(f"zor-{strategy}", r["text"], strategy, r[strategy], r["id"]) for r in kept])
         print(strategy, len(kept), "örnek; seviye", dict(sorted(Counter(r["level"] for r in kept).items())),
               "konu", dict(Counter(r["type"] for r in kept)))
