@@ -112,6 +112,19 @@ WORDS = {w: str(n) for n, pair in enumerate(("zero sıfır", "one bir", "two iki
 WORDS |= {"twice": "2", "double": "2", "both": "2", "third": "3", "triple": "3", "half": "2"}
 
 
+# English condition → what its Turkish has to contain. Written after reading 100 translations: the formulas were
+# right but "nonnegative" had become "sıfırdan büyük olmayan" and "single-digit" "iki basamaklı".
+TERMS = {re.compile(a, re.I): re.compile(b, re.I) for a, b in {
+    r"\bnon-?negative\b": r"negatif olmayan|sıfırdan küçük olmayan|sıfır veya pozitif",
+    r"\bsingle[- ]digit|\bone-digit": r"tek basamaklı|bir basamaklı|rakam", r"\b(?:two|2)-digit": r"(?:iki|2) basamaklı",
+    r"\b(?:three|3)-digit": r"(?:üç|3) basamaklı", r"\b(?:four|4)-digit": r"(?:dört|4) basamaklı",
+    r"\bobtuse\b": "geniş", r"\bacute\b": r"\bdar\b", r"\bsupplementary\b": "bütünler", r"\bcomplementary\b": "tümler",
+    r"\bat least\b": r"en az|\baz\b", r"\bat most\b": r"en çok|en fazla|fazla", r"\bpositive\b": "pozitif",
+    r"\bdistinct\b": "farklı", r"\bconsecutive\b": "ardışık|art arda|peş peşe", r"\bif and only if\b": "ancak ve ancak|yalnız",
+    r"\bodd\b": r"\btek\b|tektir|tek[ ,.']", r"\beven\b(?! if| though|ly)": "çift", r"\bprime\b": "asal", r"\bmultiple\b": r"kat",
+}.items()}
+
+
 def split_math(text: str) -> tuple[Counter, set, Counter, set]:
     """What a translation has to keep: symbols of the longer formulas, single letters, numbers; and number words.
 
@@ -148,6 +161,9 @@ def translation_problem(source: str, target: str) -> str:
         return "uzunluk"
     if len(re.findall(r"\b(?:the|and|what|find|is|of|how|many|itself|such|that|with)\b", MATH.sub(" ", target), re.I)) > 1:
         return "İngilizce kaldı"
+    for term, needed in TERMS.items():
+        if term.search(MATH.sub(" ", source)) and not needed.search(target):
+            return "anlam değişti"
     return ""
 
 
@@ -274,7 +290,7 @@ def solve_all(source: Path, record: Path, slots: int, context: int, tries: int, 
 def measure(record: Path, model: str, name: str, slots: int, context: int) -> None:
     """One greedy try of a model on questions kept out of the training; the same check decides for every model."""
     # a translation that no solution of the 8B model fits may be wrong, so those questions are left out
-    rows = [r for r in read(record) if r["cot"] or r["pot"]]
+    rows = [r for r in read(record) if (r["cot"] or r["pot"]) and not translation_problem(r["source"], r["text"])]
     server = Server(model, slots, context)
 
     def one(row: dict) -> dict:
@@ -292,7 +308,7 @@ def measure(record: Path, model: str, name: str, slots: int, context: int) -> No
 
 
 def build(record: Path) -> None:
-    rows = read(record)
+    rows = [r for r in read(record) if not translation_problem(r["source"], r["text"])]
     for strategy in ("cot", "pot"):
         kept = [r for r in rows if r[strategy]]
         write(OUT / f"zor-{strategy}.jsonl", [example(f"zor-{strategy}", r["text"], strategy, r[strategy], r["id"]) for r in kept])

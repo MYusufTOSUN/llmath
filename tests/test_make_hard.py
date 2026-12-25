@@ -24,6 +24,8 @@ def test_harmless_differences_pass(source, target):
     ("Find the sum of the roots of $(x-6)^2=25$.", "Bu denklemin köklerinin toplamını bulunuz.", "formül değişti"),
     ("Let $a$ and $b$ be integers here.", "$a$ bir tam sayı olsun burada.", "formül değişti"),
     ("Tom has 12 red apples today.", "Tom'un bugün 21 kırmızı elması var.", "sayı değişti"),
+    ("Let $a$ be a nonnegative real number.", "$a$ sıfırdan büyük olmayan bir gerçel sayı olsun.", "anlam değişti"),
+    ("An obtuse triangle has a side of 5 units.", "Dar açılı bir üçgenin bir kenarı 5 birimdir.", "anlam değişti"),
     ("What is the value of $x$ in the box?", "What is the değeri of $x$ kutuda?", "İngilizce kaldı"),
     ("Find the value of $x$ here now.", "$x$ 的值是多少 bulun lütfen şimdi.", "yabancı yazı"),
 ])
